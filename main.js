@@ -2190,6 +2190,12 @@ async function readActiveCueThumbnail(cueIndex) {
   }
 }
 
+/** The service screen an output shows (english, russian, media), else the profile role it shows. */
+function outputScreenId(output) {
+  const role = output?.sourceRoleId || output?.expectedRoleId || output?.expectedRole || null;
+  return (role && appState.presentations[role]?.presentationScreenId) || role || null;
+}
+
 function readShowRuntimeState() {
   const launchPlan = appState.activeLaunchPlan;
   const hasActiveShow = Boolean(launchPlan);
@@ -2240,6 +2246,8 @@ function readShowRuntimeState() {
             id: output.id,
             name: output.name,
             renderer: output.renderer,
+            // The service screen (language) it shows, so a Bible passage can come in its language.
+            screen: outputScreenId(entry?.output || output),
             status,
             visible
           };
@@ -10716,6 +10724,41 @@ function normalizeBibleLookupRequest(request = {}) {
   return { query, translationId, selectedBook: selectedBook || null };
 }
 
+const BIBLE_TRANSLATION_ID = /^[A-Z][A-Z0-9-]{1,31}$/;
+/**
+ * Passages the control window already looked up (libre.show's window, in each TV's language): one
+ * per target output, checked and copied field by field before any output sees it.
+ */
+function normalizeSuppliedBiblePassages(value, targetOutputIds) {
+  const fail = () => failMainOperation('INVALID_BIBLE_PASSAGE', 'That Bible passage could not be shown. Look it up again.');
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail();
+  const keys = Object.keys(value);
+  if (keys.length !== targetOutputIds.length || !targetOutputIds.every(id => Object.prototype.hasOwnProperty.call(value, id))) fail();
+  const text = (item, max, optional = false) => {
+    if (optional && (item === undefined || item === null || item === '')) return '';
+    if (typeof item !== 'string' || !item.trim() || item.length > max) fail();
+    return item;
+  };
+  const passages = {};
+  for (const id of targetOutputIds) {
+    const passage = value[id];
+    if (!passage || typeof passage !== 'object' || Array.isArray(passage)) fail();
+    if (typeof passage.translationId !== 'string' || !BIBLE_TRANSLATION_ID.test(passage.translationId)) fail();
+    if (!Array.isArray(passage.verses) || passage.verses.length < 1 || passage.verses.length > 200) fail();
+    const verses = passage.verses.map(verse => {
+      if (!verse || typeof verse !== 'object' || !Number.isSafeInteger(verse.number) || verse.number < 1 || verse.number > 999) fail();
+      return { number: verse.number, text: text(verse.text, 4000) };
+    });
+    passages[id] = Object.freeze({
+      reference: text(passage.reference, 200),
+      translationId: passage.translationId,
+      attribution: text(passage.attribution, 2000, true),
+      verses: Object.freeze(verses)
+    });
+  }
+  return passages;
+}
+
 async function resolveBibleLookupRequest(request) {
   const { query, translationId, selectedBook } = normalizeBibleLookupRequest(request);
   return bibleLibrary.lookup(query, {
@@ -10967,7 +11010,12 @@ ipcMain.handle('bible:show', async (event, request = {}) => {
   pendingBibleLookup = lookupToken;
   publishShowState('bible-lookup-started');
   try {
-  const lookupResult = await resolveBibleLookupRequest(request);
+  // libre.show's window sends each TV's passage, already looked up in that TV's language; the
+  // classic panel and the phone remote send a reference, looked up here in one translation.
+  const suppliedPassages = request.passages !== undefined ? normalizeSuppliedBiblePassages(request.passages, targetOutputIds) : null;
+  const lookupResult = suppliedPassages
+    ? { status: 'ok', passage: suppliedPassages[targetOutputIds[0]] }
+    : await resolveBibleLookupRequest(request);
   if (operationEpoch !== bibleOperationEpoch
     || pendingBibleLookup !== lookupToken
     || sessionId !== outputSessionId
@@ -10982,8 +11030,11 @@ ipcMain.handle('bible:show', async (event, request = {}) => {
     throw new Error(lookupResult?.message || 'The Bible passage could not be loaded');
   }
 
-  const passageBytes = Buffer.byteLength(JSON.stringify(lookupResult.passage), 'utf8');
-  if (passageBytes > 64 * 1024) throw new Error('That Bible passage is too large for one live overlay');
+  const passageFor = outputId => suppliedPassages?.[outputId] || lookupResult.passage;
+  for (const outputId of targetOutputIds) {
+    const passageBytes = Buffer.byteLength(JSON.stringify(passageFor(outputId)), 'utf8');
+    if (passageBytes > 64 * 1024) throw new Error('That Bible passage is too large for one live overlay');
+  }
 
   const targetEntries = targetOutputIds.map(outputId => {
     const entry = outputWindows.get(outputId);
@@ -11027,9 +11078,9 @@ ipcMain.handle('bible:show', async (event, request = {}) => {
     }
     candidate.waiters = readyWaiters;
     const readiness = Promise.all(readyWaiters.map(waiter => waiter.promise));
-    for (const { win } of targetEntries) {
+    for (const { win, output } of targetEntries) {
       if (win.isDestroyed()) throw new Error('An output closed before the Bible passage could be prepared');
-      win.webContents.send('bible:prepare', { overlayId, passage: lookupResult.passage });
+      win.webContents.send('bible:prepare', { overlayId, passage: passageFor(output.id) });
     }
     await readiness;
     candidate.waiters = [];

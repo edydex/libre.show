@@ -16,6 +16,7 @@ import SongEditPage from './SongEditPage.jsx'
 import SermonsPage from './SermonsPage.jsx'
 import ViewPage from './ViewPage.jsx'
 import DownloadPage from './DownloadPage.jsx'
+import { LanguagesPage } from './LanguagesSection.jsx'
 import { leaveThisBrowser, THIS_BROWSER, chooseThisBrowser } from '../lib/thisBrowser.js'
 import RowMenu from './RowMenu.jsx'
 import Avatar from '../components/Avatar.jsx'
@@ -145,6 +146,7 @@ function Home({ tab = '/' }) {
           trigger={<Avatar name={profile?.name} initials={profile?.initials || '?'} photoUrl={profile?.photoUrl} size={38} />}>
           {profile?.name && <p className="show-menu__note show-home__who"><strong>{profile.name}</strong>{church?.name ? <><br />{church.name}</> : null}</p>}
           {isDesktop ? <Link role="menuitem" to="/settings">Settings</Link> : <>
+            <Link role="menuitem" to="/languages">Languages</Link>
             <Link role="menuitem" to="/download">Download the desktop app</Link>
             <button type="button" role="menuitem" onClick={signOut}>Sign out</button>
           </>}
@@ -166,6 +168,7 @@ export default function ShowApp() {
     <Routes>
       {!isDesktop && <Route path="/handoff" element={<Handoff />} />}
       {!isDesktop && <Route path="/download" element={<DownloadPage />} />}
+      {!isDesktop && <Route path="/languages" element={<SignedIn><LanguagesPage /></SignedIn>} />}
       {isDesktop && <Route path="/settings" element={<SignedIn><Suspense fallback={null}><SettingsPage /></Suspense></SignedIn>} />}
       {isDesktop && <Route path="/powerpoint" element={<SignedIn><Suspense fallback={null}><PowerPointPage /></Suspense></SignedIn>} />}
       {/* A view-only link opens without signing in; a service shared with you opens signed in. */}

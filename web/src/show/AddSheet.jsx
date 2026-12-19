@@ -9,6 +9,7 @@ import MediaLibrary from './MediaLibrary.jsx'
 import RowMenu from './RowMenu.jsx'
 import SlideView from './SlideView.jsx'
 import { songForm } from './library.js'
+import { defaultTranslation, editionsOf } from './bibleDefaults.js'
 
 // What can be added, by kind, as in the church workspace.
 const CATEGORIES = [['sermon', 'Sermon', 'Title, points, quotes, verses'], ['song', 'Song', 'From the song library'], ['passage', 'Bible', 'A reading in each language'],
@@ -223,10 +224,10 @@ function PassagePicker({ core, busy, onAdd, sermon: inSermon = false, editions: 
   useEffect(() => {
     churchApi('community/service-documents/library/bible-passage').then(result => {
       setCatalog(result)
-      const first = language => result.translations.find(edition => edition.language === language)?.id || result.translations[0]?.id || ''
-      // A template's verse keeps the editions it was saved with, where the church still has them.
+      // A template's verse keeps the editions it was saved with, where the church still has them;
+      // otherwise each language starts with its default (Settings → Languages).
       const known = id => result.translations.some(edition => edition.id === id) ? id : ''
-      setEnglish(value => value || known(preset?.english) || first('en')); setRussian(value => value || known(preset?.russian) || first('ru'))
+      setEnglish(value => value || known(preset?.english) || defaultTranslation(result, 'en')); setRussian(value => value || known(preset?.russian) || defaultTranslation(result, 'ru'))
     }, () => setCatalog({ translations: [], books: [] }))
   }, [])
   const choices = useMemo(() => catalog ? passageChoices(core, catalog, typed) : [], [core, catalog, typed])
@@ -241,7 +242,7 @@ function PassagePicker({ core, busy, onAdd, sermon: inSermon = false, editions: 
   const status = manual ? manualProblem || passageName(manual) : resolved ? passageName(resolved) : !typed.trim() ? 'For example John 3:16-18, 1 chr 3 7-10 or John 8:31-32,44.'
     : choices.length > 1 ? 'Which book did you mean?' : choices[0]?.invalidReason || 'Type a book, chapter and verses, for example John 3:16.'
   const problem = manual ? Boolean(manualProblem) : !resolved && typed.trim() && choices.length <= 1
-  const editions = language => catalog.translations.filter(edition => !edition.language || edition.language === language)
+  const editions = language => editionsOf(catalog, language)
   const setManualPart = change => setManual(value => {
     const next = { ...value, ...change, verseNumbers: undefined }
     next.book = catalog.books.find(entry => entry.id === next.bookId)?.name || ''

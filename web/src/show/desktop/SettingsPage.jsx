@@ -3,12 +3,13 @@ import { Link } from 'react-router-dom'
 import { hostState, onHostState } from '../../lib/host.js'
 import { SHOW_HOME } from '../paths.js'
 import SignInButton from './SignInButton.jsx'
+import LanguagesSection from '../LanguagesSection.jsx'
 import { desktop, desktopHost } from './desktop.js'
 import { desktopMessage } from './useDesktopScreens.js'
 
 const FADES = [[0, 'None'], [150, 'Fast'], [300, 'Medium'], [500, 'Slow'], [750, 'Very slow'], [1000, 'Extra slow']]
 
-/** The desktop app's settings: the church, the TVs, how slides change, PowerPoint, the layout. */
+/** The desktop app's settings: the church, the TVs, how slides change, languages, PowerPoint, the layout. */
 export default function SettingsPage() {
   const [host, setHost] = useState(hostState)
   useEffect(() => onHostState(setHost), [])
@@ -46,6 +47,7 @@ export default function SettingsPage() {
       <ChurchSection host={host} />
       {screens && profile && <ScreensSection screens={screens} profile={profile} onSave={saveProfile} onChanged={reload} setError={setError} setNotice={setNotice} />}
       {profile && <SlidesSection profile={profile} onSave={saveProfile} />}
+      <LanguagesSection />
       <PowerPointSection host={host} />
       <LayoutSection showActive={screens?.showActive} />
       <section className="stack show-settings__section">

@@ -1126,3 +1126,10 @@ td.show-songs__songbook, td.show-songs__updatedAt { white-space: nowrap; color: 
 .show-download__list { display: grid; gap: .9rem; margin: .5rem 0; padding: 0; list-style: none; }
 .show-download__list li { display: grid; gap: .3rem; justify-items: start; }
 .show-list__note { margin: 0; }
+
+/* The Bible on the TVs (desktop): under the stage preview, and what is on now. */
+.show-run__bible { display: flex; justify-content: flex-end; margin-top: .5rem; }
+.show-run__bible .button { display: inline-flex; align-items: center; gap: .4rem; }
+.show-run__bible svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.show-bible__live { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface, transparent); }
+.show-settings__languages { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .75rem; }

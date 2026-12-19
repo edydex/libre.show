@@ -12,9 +12,11 @@ import { sectionsOf, slideLabel, slidePart } from './parts.js'
 import { armed, clock, forward, isOver, pause, play, positionOf, seek, toStart } from './video.js'
 import { isDesktop } from '../lib/host.js'
 import { useDesktopScreens } from './desktop/useDesktopScreens.js'
+import { desktop } from './desktop/desktop.js'
 
 // In the desktop app the TVs are the desktop's own windows (see desktop/useDesktopScreens.js).
 const ScreensSheet = lazy(() => import('./desktop/ScreensSheet.jsx'))
+const BiblePanel = lazy(() => import('./desktop/BiblePanel.jsx'))
 
 const TOOL_LABELS = { highlight: 'Highlight', underline: 'Underline', circle: 'Circle', pen: 'Pen', eraser: 'Eraser' }
 const TOOL_ICONS = {
@@ -270,6 +272,13 @@ export default function ShowControlPage() {
   // on a smaller one the slide, the tools and the way back are all there is while marking.
   const marking = roomy && Boolean(tool)
   const focus = !roomy && Boolean(tool)
+  // In the desktop app, a Bible passage goes on the TVs over the slides, each TV in its own language.
+  const bibleLive = onTvs && (screens.bible?.phase === 'live' || screens.bible?.phase === 'preparing')
+  const bibleButton = isDesktop ? <div className="show-run__bible">
+    <button type="button" className={`button${bibleLive ? ' button--primary' : ''}`} disabled={!onTvs} aria-haspopup="dialog"
+      title={onTvs ? 'Put a Bible passage on the TVs' : 'Start the screens first'} onClick={() => setPanel(panel === 'bible' ? null : 'bible')}>
+      <Icon d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3V4zM5 17a3 3 0 0 1 3-3h11M10 7v5M8 9h4" />Bible</button>
+  </div> : null
   const markHead = <div className="show-run__mark-head"><strong>Marking slide {index + 1}{choices.length > 1 ? ` · ${screenName(screen)}` : ''}</strong>
     <button type="button" className="button" onClick={() => setTool(null)}>Back to the slides</button></div>
   const frame = interactive => <div className={`show__frame${shownBlank ? ' show__frame--blank' : ''}`}>
@@ -359,6 +368,10 @@ export default function ShowControlPage() {
         {wide && canMark && tools}
         {onTvs && playback && <p className="muted show-run__tv-video">Video: Right or Space plays it; then Space pauses or resumes, and Right goes on.</p>}
         {screens.error && panel !== 'tvs' && <p className="error" role="alert">{screens.error} <button type="button" className="button" onClick={screens.dismissError}>OK</button></p>}
+        {bibleLive && panel !== 'bible' && <div className="show-bible__live" role="status">
+          <span><strong>{screens.bible?.reference || 'A Bible passage'}</strong> is on the TVs over the slides.</span>
+          <button type="button" className="button button--primary" onClick={() => desktop.hideBiblePassage().catch(() => {})}>Back to the slides</button>
+        </div>}
         {notes && <p className="show-run__notes"><small>Notes</small>{notes}</p>}
         {second ? <div className="show-run__second">
           <small className="show-run__live-label">{second === deck.stage ? 'Stage-facing screen' : `${screenName(second)} screen`}</small>
@@ -366,8 +379,8 @@ export default function ShowControlPage() {
             <div className={`show__frame${shownBlank ? ' show__frame--blank' : ''}`}>
               <SlideView show={show} deck={deck} index={index} screen={second} marks={marks[keyFor(slide.id, second)] ?? []} animate={false} video={playback} onVideo={onVideo} />
             </div>
-            <div className="show__next-text"><small className="muted">Next</small><span>{next ? slideLabel(next, deck, screen) : 'End of the service'}</span></div>
           </div>
+          {bibleButton}
         </div> : <div className="show__next">
           {next ? <button type="button" className="show__next-slide" onClick={() => go(1)} aria-label="Go to the next slide">
             <SlideView show={show} deck={deck} index={index + 1} screen={screen} marks={marks[keyFor(next.id, screen)] ?? []} animate={false} />
@@ -376,11 +389,16 @@ export default function ShowControlPage() {
             <small className="muted">Next</small>
             <span>{next ? slideLabel(next, deck, screen) : 'End of the service'}</span>
           </div>
+          {bibleButton}
         </div>}
       </section>
     </main>}
 
     {panel === 'tvs' && <Suspense fallback={null}><ScreensSheet screens={screens} onClose={() => setPanel(null)} /></Suspense>}
+    {panel === 'bible' && <div className="show__sheet show-present" role="dialog" aria-label="Bible">
+      <div className="show__sheet-head"><strong>Bible</strong><button type="button" className="button" onClick={() => setPanel(null)}>Done</button></div>
+      <Suspense fallback={<p className="muted">Loading…</p>}><BiblePanel screens={screens} autoFocus /></Suspense>
+    </div>}
     {panel === 'screen' && <PresentSheet syncId={syncId} choices={choices} stage={deck.stage} following={following} link={link} onClose={() => setPanel(null)} />}
   </div>
 }
@@ -427,7 +445,7 @@ function SectionList({ sections, index, onPick }) {
 /** Every slide, drawn small, in its part of the service; the one on screen is outlined. */
 function SlideGrid({ show, deck, sections, index, screen, size, scroller, gridRef, onPick }) {
   // Where the slides scroll on their own (a computer), the one on screen stays in view.
-  useEffect(() => { if (scroller) gridRef.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' }) }, [index, gridRef, scroller])
+  useEffect(() => { if (scroller) followSlide(gridRef.current) }, [index, gridRef, scroller])
   return <div className="show-run__grid" ref={gridRef} style={{ '--thumb': `${size}rem` }}>
     {sections.map(section => <section key={section.start} className="show-run__part" data-section={section.start} aria-label={section.title}>
       <h3 className="show-run__part-title"><span>{section.title}</span><small>{section.slides.length} slide{section.slides.length === 1 ? '' : 's'}</small></h3>
@@ -445,6 +463,22 @@ function SlideGrid({ show, deck, sections, index, screen, size, scroller, gridRe
       </ol>
     </section>)}
   </div>
+}
+
+/**
+ * Keeps the slide on screen in view, as the classic panel did: once it goes past the upper 60% of the
+ * list (or out of sight), the list scrolls to put it in the middle, so the next slides are always
+ * visible before they come on.
+ */
+function followSlide(grid) {
+  const thumb = grid?.querySelector('[aria-current="true"]')
+  if (!thumb || !grid.clientHeight) return
+  const area = grid.getBoundingClientRect(), box = thumb.getBoundingClientRect()
+  const past = box.top > area.top + area.height * 0.6
+  if (!past && box.top >= area.top && box.bottom <= area.bottom) return
+  const top = Math.max(0, grid.scrollTop + box.top - area.top - (grid.clientHeight - box.height) / 2)
+  // A short way glides; a jump across the service goes straight there.
+  grid.scrollTo({ top, behavior: Math.abs(top - grid.scrollTop) > grid.clientHeight * 2 ? 'auto' : 'smooth' })
 }
 
 /** A slide drawn only once it comes near the visible part of the list (a service can have hundreds). */

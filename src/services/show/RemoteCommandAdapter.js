@@ -94,6 +94,8 @@ function sanitizeOutput(output) {
     id: boundedText(output.id, 80),
     name: boundedText(output.name || output.id, 120),
     renderer: output.renderer === 'singer-current-next' ? 'singer-current-next' : 'slides',
+    // The service screen (language) it shows, so libre.show's window can send each TV its own Bible text.
+    ...(typeof output.screen === 'string' && output.screen ? { screen: boundedText(output.screen, 80) } : {}),
     status: OUTPUT_STATUSES.has(output.status) ? output.status : 'unavailable',
     visible: output.visible === true
   };

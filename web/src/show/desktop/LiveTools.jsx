@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { hostState } from '../../lib/host.js'
 import { desktop } from './desktop.js'
+import BiblePanel from './BiblePanel.jsx'
 import { desktopMessage } from './useDesktopScreens.js'
 
 /** While the TVs run: a Bible passage over the slides, the phone remote, live translation. */
@@ -12,68 +13,12 @@ export default function LiveTools({ screens }) {
   </>
 }
 
-/** A passage someone asks for: looked up in the Bibles on this computer and put over the slides. */
+/** A passage over the slides, each TV in its own language (also under the stage preview: Bible). */
 function BiblePassage({ screens }) {
-  const [translations, setTranslations] = useState([])
-  const [translationId, setTranslationId] = useState('')
-  const [query, setQuery] = useState('')
-  const [passage, setPassage] = useState(null)
-  const [choices, setChoices] = useState([])
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const live = screens.bible?.phase === 'live' || screens.bible?.phase === 'preparing'
-  useEffect(() => {
-    desktop.listBibleTranslations().then(result => {
-      const list = Array.isArray(result?.translations) ? result.translations : []
-      setTranslations(list)
-      setTranslationId(current => current || list[0]?.id || '')
-    }).catch(() => {})
-  }, [])
-  const look = async (event, selectedBook = null) => {
-    event?.preventDefault()
-    if (!query.trim()) return
-    setBusy(true); setError(''); setPassage(null); setChoices([])
-    try {
-      const result = await desktop.lookupBiblePassage({ query: query.trim(), translationId, ...(selectedBook ? { selectedBook } : {}) })
-      if (result?.status === 'ambiguous') setChoices(Array.isArray(result.choices) ? result.choices : [])
-      else if (result?.status === 'ok' && result.passage) setPassage({ ...result.passage, selectedBook })
-      else throw new Error(result?.message || 'That reference could not be found.')
-    } catch (reason) { setError(desktopMessage(reason)) }
-    setBusy(false)
-  }
-  const show = async () => {
-    setBusy(true); setError('')
-    try {
-      const result = await desktop.showBiblePassage({ query: query.trim(), translationId, ...(passage?.selectedBook ? { selectedBook: passage.selectedBook } : {}), targetOutputIds: screens.outputs.map(output => output.id) })
-      if (!result?.success) throw new Error(result?.message || 'The passage could not be shown.')
-    } catch (reason) { setError(desktopMessage(reason)) }
-    setBusy(false)
-  }
-  const back = async () => { setBusy(true); try { await desktop.hideBiblePassage() } catch (reason) { setError(desktopMessage(reason)) } setBusy(false) }
   return <details className="show-present__elsewhere" open={live || undefined}>
     <summary>Bible passage</summary>
-    {live ? <div className="stack">
-      <p><strong>{screens.bible?.reference || 'A passage'}</strong> is on the TVs over the slides.</p>
-      <div className="editor__actions"><button type="button" className="button button--primary" disabled={busy} onClick={back}>Back to the slides</button></div>
-    </div> : <form className="stack" onSubmit={look}>
-      <div className="editor__row">
-        <label className="field"><span>Reference</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder="John 3:16-18" /></label>
-        {translations.length > 1 && <label className="field"><span>Translation</span>
-          <select value={translationId} onChange={event => setTranslationId(event.target.value)}>
-            {translations.map(edition => <option key={edition.id} value={edition.id}>{edition.name || edition.id}</option>)}
-          </select></label>}
-      </div>
-      <div className="editor__actions"><button type="submit" className="button" disabled={busy || !query.trim()}>Look up</button></div>
-      {choices.length > 0 && <div className="editor__actions" role="group" aria-label="Which book">
-        {choices.map(choice => <button key={choice.id || choice.name} type="button" className="button" onClick={() => look(null, choice.id || choice.name)}>{choice.name || choice.id}</button>)}
-      </div>}
-      {passage && <div className="show-screens__passage">
-        <strong>{passage.reference}</strong>
-        <p>{Array.isArray(passage.verses) ? passage.verses.map(verse => `${verse.number ?? ''} ${verse.text}`.trim()).join(' ') : passage.text}</p>
-        <div className="editor__actions"><button type="button" className="button button--primary" disabled={busy} onClick={show}>Show on the TVs</button></div>
-      </div>}
-    </form>}
-    {error && <p className="error" role="alert">{error}</p>}
+    <BiblePanel screens={screens} />
   </details>
 }
 
