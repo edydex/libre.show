@@ -4,6 +4,7 @@ import { churchApi } from '../lib/church.js'
 import { failureText } from '../lib/toast.js'
 import { SHOW_HOME } from './paths.js'
 import { defaultTranslation, editionsOf, LANGUAGES, readBibleDefaults, saveBibleDefault } from './bibleDefaults.js'
+import Symbol from '../components/Symbol.jsx'
 
 /**
  * Languages: each screen's language and the Bible translation it gets by default, for new Bible
@@ -37,7 +38,7 @@ export default function LanguagesSection() {
 export function LanguagesPage() {
   return <div className="app show-home show-settings">
     <header className="app__header">
-      <Link to={SHOW_HOME} className="button">‹ Services</Link>
+      <Link to={SHOW_HOME} className="button"><Symbol name="back" /><span>Services</span></Link>
       <span className="app__church">Languages<small>libre.show</small></span>
     </header>
     <main className="app__main stack"><LanguagesSection /></main>

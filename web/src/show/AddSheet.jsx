@@ -10,6 +10,7 @@ import RowMenu from './RowMenu.jsx'
 import SlideView from './SlideView.jsx'
 import { songForm } from './library.js'
 import { defaultTranslation, editionsOf } from './bibleDefaults.js'
+import Symbol from '../components/Symbol.jsx'
 
 // What can be added, by kind, as in the church workspace.
 const CATEGORIES = [['sermon', 'Sermon', 'Title, points, quotes, verses'], ['song', 'Song', 'From the song library'], ['passage', 'Bible', 'A reading in each language'],
@@ -67,7 +68,7 @@ export default function AddSheet({ core, show, project, syncId, screen, kind, se
           })} />}
         </>}
         {kind === 'sermon' && verses && <div className="stack">
-          <button type="button" className="button show-add__back" onClick={() => setVerses(false)}>‹ Sermon slides</button>
+          <button type="button" className="button show-add__back" onClick={() => setVerses(false)}><Symbol name="back" /><span>Sermon slides</span></button>
           <h2 className="show-add__heading">Bible passage in the sermon</h2>
           <PassagePicker core={core} busy={busy} sermon onAdd={choice => run(async () => onAdded(await addPassage(core, project, { ...choice, selectedId }), ''))} />
         </div>}
@@ -190,7 +191,7 @@ function SongCreator({ busy, start, onBack, onSave }) {
   const set = change => setForm(value => ({ ...value, ...change }))
   const ready = form.title.trim() && (form.lyrics.trim() || form.russianLyrics.trim())
   return <form className="stack show-add__song-form" onSubmit={event => { event.preventDefault(); if (ready) onSave(form) }}>
-    <button type="button" className="button show-add__back" onClick={onBack}>‹ Songs</button>
+    <button type="button" className="button show-add__back" onClick={onBack}><Symbol name="back" /><span>Songs</span></button>
     <h2 className="show-add__heading">New song</h2>
     <div className="editor__row">
       <label className="field"><span>Russian title</span><input value={form.russianTitle} autoFocus={Boolean(form.russianTitle)} onChange={event => set({ russianTitle: event.target.value })} /></label>
@@ -309,7 +310,7 @@ function TemplatesPane({ core, show, screen, busy, manage, onInsert, onBuild, on
   if (asking) {
     const { template, verse } = asking
     return <div className="stack show-add__verse-step">
-      <button type="button" className="button show-add__back" onClick={() => setAsking(null)}>‹ Templates</button>
+      <button type="button" className="button show-add__back" onClick={() => setAsking(null)}><Symbol name="back" /><span>Templates</span></button>
       <h2 className="show-add__heading">{template.title} · this week’s verse</h2>
       <p className="muted">Last time: {verse.label || verse.reference || 'the saved verse'}. Choose this week’s verse, or keep that one.</p>
       <PassagePicker core={core} busy={busy} sermon editions={verse.editions} submit="Add with this verse" onAdd={choice => onInsert(template, { index: verse.index, choice })} />
@@ -326,7 +327,7 @@ function TemplatesPane({ core, show, screen, busy, manage, onInsert, onBuild, on
       <ul className="show-add__template-list">
         {manage && <li className="show-add__template">
           <button type="button" className="show-add__template-build" disabled={busy || working} onClick={() => onBuild(null)}>
-            <span className="show-add__template-plus" aria-hidden="true">+</span>
+            <span className="show-add__template-plus" aria-hidden="true"><Symbol name="plus" /></span>
             <strong>Build a template</strong>
             <small className="muted">Make its slides on their own, outside any service</small>
           </button>

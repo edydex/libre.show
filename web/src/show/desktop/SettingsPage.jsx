@@ -6,6 +6,7 @@ import SignInButton from './SignInButton.jsx'
 import LanguagesSection from '../LanguagesSection.jsx'
 import { desktop, desktopHost } from './desktop.js'
 import { desktopMessage } from './useDesktopScreens.js'
+import Symbol from '../../components/Symbol.jsx'
 
 const FADES = [[0, 'None'], [150, 'Fast'], [300, 'Medium'], [500, 'Slow'], [750, 'Very slow'], [1000, 'Extra slow']]
 
@@ -39,7 +40,7 @@ export default function SettingsPage() {
 
   return <div className="app show-home show-settings">
     <header className="app__header">
-      <Link to={SHOW_HOME} className="button">‹ Services</Link>
+      <Link to={SHOW_HOME} className="button"><Symbol name="back" /><span>Services</span></Link>
       <span className="app__church">Settings<small>libre.show</small></span>
     </header>
     <main className="app__main stack">
