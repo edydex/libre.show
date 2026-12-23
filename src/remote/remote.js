@@ -48,6 +48,8 @@ const client = {
   lastAnnouncedCueKey: null,
   cueCatalogSessionId: null,
   cueCatalogTotal: 0,
+  // Which slide list it is: another service on the TVs brings another one, maybe as long as this.
+  cueCatalogId: '',
   cueCatalog: [],
   cueCatalogStatus: 'idle',
   cueCatalogError: '',
@@ -425,9 +427,7 @@ function applyStatePayload(payload, { allowNewSession = false } = {}) {
     return;
   }
 
-  const catalogIdentityChanged = client.cueCatalogSessionId !== state.outputSessionId
-    || client.cueCatalogTotal !== state.totalCues;
-  if (catalogIdentityChanged) resetCueCatalog(state.outputSessionId, state.totalCues);
+  if (!cueCatalogBelongsTo(state)) resetCueCatalog(state.outputSessionId, state.totalCues, state.catalogId);
 
   client.outputSessionId = state.outputSessionId;
   const teachingViewChanged = client.state?.currentCue?.index !== state.currentCue?.index
@@ -456,6 +456,7 @@ function validateState(value) {
     protocolVersion: PROTOCOL_VERSION,
     revision: value.revision,
     outputSessionId: value.outputSessionId,
+    catalogId: safeText(value.catalogId),
     phase: value.phase,
     profileName: safeText(value.profileName),
     currentCue: normalizeCue(value.currentCue),
@@ -717,10 +718,17 @@ function syncJumpCueAvailability() {
   }
 }
 
-function resetCueCatalog(outputSessionId = null, totalCues = 0) {
+function cueCatalogBelongsTo(state) {
+  return client.cueCatalogSessionId === state.outputSessionId
+    && client.cueCatalogTotal === state.totalCues
+    && client.cueCatalogId === state.catalogId;
+}
+
+function resetCueCatalog(outputSessionId = null, totalCues = 0, catalogId = '') {
   client.cueCatalogGeneration += 1;
   client.cueCatalogSessionId = outputSessionId;
   client.cueCatalogTotal = totalCues;
+  client.cueCatalogId = catalogId;
   client.cueCatalog = [];
   client.cueCatalogStatus = 'idle';
   client.cueCatalogError = '';
@@ -737,24 +745,13 @@ function cueCatalogLoadIsCurrent(outputSessionId, generation) {
 async function loadCueCatalog() {
   const state = client.state;
   if (!client.paired || !state || state.totalCues === 0) return false;
-  if (
-    client.cueCatalogSessionId === state.outputSessionId
-    && client.cueCatalogTotal === state.totalCues
-    && client.cueCatalogStatus === 'ready'
-  ) {
-    return true;
-  }
+  if (cueCatalogBelongsTo(state) && client.cueCatalogStatus === 'ready') return true;
   if (client.cueCatalogStatus === 'loading' && client.cueCatalogPromise) {
     return client.cueCatalogPromise;
   }
   if (client.cueCatalogStatus === 'error') return false;
 
-  if (
-    client.cueCatalogSessionId !== state.outputSessionId
-    || client.cueCatalogTotal !== state.totalCues
-  ) {
-    resetCueCatalog(state.outputSessionId, state.totalCues);
-  }
+  if (!cueCatalogBelongsTo(state)) resetCueCatalog(state.outputSessionId, state.totalCues, state.catalogId);
 
   const outputSessionId = state.outputSessionId;
   const totalCues = state.totalCues;

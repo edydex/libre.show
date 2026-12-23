@@ -14,6 +14,8 @@
     "test:live-cue-navigation-electron": "node scripts/verify-live-cue-navigation-electron.js",
     "test:native-electron-rehearsal": "node scripts/verify-native-weekly-electron-rehearsal.js",
     "test:screen-recognition-electron": "node scripts/verify-screen-recognition-electron.js",
+    "test:service-switch-electron": "node scripts/verify-service-switch-electron.js",
+    "test:button-centering-electron": "node scripts/verify-button-centering-electron.js",
     "test:community-service-electron": "node scripts/verify-community-service-electron.js",
     "test:operational-planning-electron": "node scripts/verify-operational-planning-electron.js",
     "ci": "npm run check && npm test",
@@ -90,7 +92,7 @@
         }
       ],
       "icon": "assets/icon.ico",
-      "signAndEditExecutable": false
+      "signExecutable": false
     },
     "mac": {
       "artifactName": "${productName}-${version}-${arch}.${ext}",
@@ -166,7 +168,7 @@
       "license": "LICENSE.txt"
     },
     "dmg": {
-      "title": "SyncShow ${version}",
+      "title": "libre.show ${version}",
       "icon": "assets/icon-512.png",
       "contents": [
         {

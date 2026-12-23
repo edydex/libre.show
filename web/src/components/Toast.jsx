@@ -1,4 +1,5 @@
 import { hideToast, useToast } from '../lib/toast.js'
+import Symbol from './Symbol.jsx'
 
 /** The message that drops in from the top when a change didn't go through. Tap × (or wait) to close it. */
 export default function Toast() {
@@ -6,6 +7,6 @@ export default function Toast() {
   if (!toast) return null
   return <div key={toast.id} className="toast" role="alert">
     <span className="toast__text">{toast.text}</span>
-    <button type="button" className="toast__close" aria-label="Close" onClick={hideToast}>×</button>
+    <button type="button" className="toast__close" aria-label="Close" onClick={hideToast}><Symbol name="close" /></button>
   </div>
 }

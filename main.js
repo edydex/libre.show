@@ -118,7 +118,9 @@ const {
   samePlanLinkedPowerPointHandoff,
   sameServiceSetClaim,
   resolveNativeCuePayload,
-  showRehearsalReceiptMatches
+  showRehearsalReceiptMatches,
+  ServiceSwitch,
+  sameScreens
 } = require('./src/services/show');
 const { assertSelectedShowSource } = require('./src/services/show/SelectedShowSource');
 const { BibleLibrary, translations: bundledBibleTranslations } = require('./src/services/bible');
@@ -2196,6 +2198,18 @@ function outputScreenId(output) {
   return (role && appState.presentations[role]?.presentationScreenId) || role || null;
 }
 
+/** The service on the TVs, { projectId, revisionId, title }, or null for PowerPoint presentations. */
+function shownService() {
+  const role = appState.activeLaunchPlan?.timelineRoleId;
+  const presentation = appState.presentations[role]
+    || appState.presentations[appState.activeLaunchPlan?.outputs?.[0]?.sourceRoleId];
+  const project = presentation?.renderer === 'native-cue' ? presentation.serviceHandoff?.project : null;
+  if (project?.id) return { projectId: project.id, revisionId: project.revisionId || '', title: project.title || '' };
+  // A service whose slides had to be made into pictures is still that service.
+  const pictures = presentation?.metadata?.nativeFallback;
+  return pictures?.projectId ? { projectId: pictures.projectId, revisionId: pictures.revisionId || '', title: pictures.title || '' } : null;
+}
+
 function readShowRuntimeState() {
   const launchPlan = appState.activeLaunchPlan;
   const hasActiveShow = Boolean(launchPlan);
@@ -2212,6 +2226,11 @@ function readShowRuntimeState() {
 
   return {
     hasActiveShow,
+    // Which service this is, so a window never has to guess whether the TVs show the one it has open.
+    service: hasActiveShow ? shownService() : null,
+    starting: hasActiveShow && outputLifecyclePhase === 'starting' && !outputRecovery,
+    // Changes with the slides themselves, so a paired phone reads the list again after a switch.
+    catalogId: hasActiveShow ? `slides-${presentationRevision}` : '',
     recovery: outputRecovery ? {phase:outputRecovery.phase,reason:outputRecovery.reason,attempt:outputRecovery.attempt} : null,
     navigationPending: Boolean(outputRecovery) || activeLiveCueNavigation !== null
       || liveCueTransitionCoordinator?.isPending() === true,
@@ -2288,7 +2307,7 @@ function readTeachingContext() {
     }));
   return {
     sessionId: state.hasActiveShow ? String(outputSessionId) : null,
-    cueKey: JSON.stringify([state.currentSlide, state.bible.phase, state.bible.reference, state.bible.translationId,
+    cueKey: JSON.stringify([state.service?.projectId || '', state.currentSlide, state.bible.phase, state.bible.reference, state.bible.translationId,
       [...translationProjection.outputs.entries()]]),
     cueLabel: state.bible.phase === 'live' ? state.bible.reference : state.currentCue?.label,
     outputs,
@@ -7979,11 +7998,11 @@ function startLibreShowHost() {
 }
 
 /** The roles Show has loaded, as app:getState lists them for the classic panel. */
-function loadedPresentationSummary() {
+function loadedPresentationSummary(presentations = appState.presentations) {
   return Object.fromEntries((activeVenueProfile?.inputRoles || [])
     .filter(role => role.kind === 'deck')
-    .map(role => [role.id, appState.presentations[role.id]
-      ? { loaded: true, slideCount: appState.presentations[role.id].slideCount, presentationScreenId: appState.presentations[role.id].presentationScreenId || null }
+    .map(role => [role.id, presentations[role.id]
+      ? { loaded: true, slideCount: presentations[role.id].slideCount, presentationScreenId: presentations[role.id].presentationScreenId || null }
       : null]));
 }
 
@@ -8031,59 +8050,253 @@ function registerLibreShowShow() {
 
   ipcMain.handle('libreShow:show:install', async (event, request = {}) => {
     requireControlSender(event);
-    const syncId = String(request?.syncId || '');
-    const { api } = libreShowHost;
-    const space = await api.currentSpace();
-    if (!space) failMainOperation('LIBRE_SHOW_NOT_SET_UP', 'Choose your church, or this computer only, first.');
-    // The latest copy: the church's when it answers, else the one kept here.
-    await api.readService(space, syncId).catch(() => null);
-    const view = await api.localView(space, syncId);
-    if (!view) failMainOperation('SERVICE_NOT_FOUND', 'This service isn’t on this computer yet. Connect to the internet once to keep a copy here.');
-    const { project } = require('./packages/service-core').parseHeritageServiceDocumentSource(view.serviceDocument.documentSource, { requireCanonical: false });
-    const assetBuffers = new Map();
-    const missing = [];
-    for (const [assetId, asset] of Object.entries(project.assets || {})) {
-      const keptId = asset?.sha256 ? `sha256:${asset.sha256}` : assetId;
-      if (!(await space.store.hasAsset(keptId)) && space.kind === 'church') {
-        await api.readAsset(space, syncId, keptId, `community/service-documents/${encodeURIComponent(syncId)}/assets/${encodeURIComponent(assetId)}`).catch(() => null);
-      }
-      if (await space.store.hasAsset(keptId)) assetBuffers.set(assetId, await fs.promises.readFile(space.store.assetPath(keptId)));
-      else missing.push(assetId);
-    }
-    if (missing.length) failMainOperation('SERVICE_ASSETS_MISSING', `${missing.length === 1 ? 'A picture or video' : `${missing.length} pictures or videos`} of this service ${missing.length === 1 ? 'isn’t' : 'aren’t'} on this computer yet. Connect to the internet once to keep them here.`);
-    const store = getPrepareServices().serviceProjectStore;
-    const existing = await store.read(project.id).catch(() => null);
+    const installed = await installLibreShowService(String(request?.syncId || ''));
     const loaded = installedServiceHandoff()?.project;
-    const installed = await store.installSharedSnapshot(project, { expectedRevisionId: existing?.revisionId ?? null, reason: 'community-snapshot', assetBuffers });
-    return {
-      projectId: installed.project?.id || project.id,
-      revisionId: installed.revisionId,
-      alreadyLoaded: Boolean(loaded && loaded.id === (installed.project?.id || project.id) && loaded.revisionId === installed.revisionId)
-    };
+    return { ...installed, alreadyLoaded: Boolean(loaded && loaded.id === installed.projectId && loaded.revisionId === installed.revisionId) };
   });
 
   ipcMain.handle('libreShow:show:plan', async (event, request = {}) => {
     requireControlSender(event);
     updateDisplayList();
-    const { planShowStart } = require('./src/services/libre-show/ShowPlanner');
-    const native = Object.values(appState.presentations).find(presentation => presentation?.renderer === 'native-cue');
-    const plan = planShowStart({
-      profile: activeVenueProfile || {},
-      displays: appState.displays,
-      presentations: loadedPresentationSummary(),
-      presentationScreens: native?.presentationScreens || null,
-      loadMode: request?.sourceMode === 'pptx' ? 'pptx' : 'syncshow',
-      leftOutScreenIds: Array.isArray(request?.leftOutScreenIds) ? request.leftOutScreenIds.map(String) : [],
-      testOutput: request?.testOutput === true,
-      testOutputSettings: readTestOutputSettings(),
-      mode: request?.mode,
-      singleRoleId: request?.singleRoleId ? String(request.singleRoleId) : null,
-      serviceOutputDecisions: request?.decisions && typeof request.decisions === 'object' ? request.decisions : {}
-    });
+    const plan = planLibreShowStart(request);
     const handoff = installedServiceHandoff()?.project;
     if (plan.request.sourceMode === 'syncshow' && handoff) Object.assign(plan.request, { expectedProjectId: handoff.id, expectedRevisionId: handoff.revisionId });
     return plan;
   });
+
+  // Another service on the TVs instead of the one there now, without ending first.
+  ipcMain.handle('libreShow:show:switch', async (event, request = {}) => {
+    requireControlSender(event);
+    try {
+      const result = await serviceSwitch.switchTo({
+        syncId: String(request?.syncId || ''),
+        leftOutScreenIds: Array.isArray(request?.leftOutScreenIds) ? request.leftOutScreenIds.map(String) : null,
+        singleRoleId: request?.singleRoleId ? String(request.singleRoleId) : null
+      });
+      return { ...result, showState: showGateway.getState() };
+    } catch (error) {
+      console.warn('[Switch service]', error.code || error.name, error.message, error.details?.message || '');
+      return { switched: false, code: error.code || 'SWITCH_FAILED', error: error.message, showState: showGateway.getState() };
+    }
+  });
+}
+
+/** Puts the service (the latest copy this computer can get, with its pictures) in the project store. */
+async function installLibreShowService(syncId) {
+  const { api } = libreShowHost;
+  const space = await api.currentSpace();
+  if (!space) failMainOperation('LIBRE_SHOW_NOT_SET_UP', 'Choose your church, or this computer only, first.');
+  // The latest copy: the church's when it answers, else the one kept here.
+  await api.readService(space, syncId).catch(() => null);
+  const view = await api.localView(space, syncId);
+  if (!view) failMainOperation('SERVICE_NOT_FOUND', 'This service isn’t on this computer yet. Connect to the internet once to keep a copy here.');
+  const { project } = require('./packages/service-core').parseHeritageServiceDocumentSource(view.serviceDocument.documentSource, { requireCanonical: false });
+  const assetBuffers = new Map();
+  const missing = [];
+  for (const [assetId, asset] of Object.entries(project.assets || {})) {
+    const keptId = asset?.sha256 ? `sha256:${asset.sha256}` : assetId;
+    if (!(await space.store.hasAsset(keptId)) && space.kind === 'church') {
+      await api.readAsset(space, syncId, keptId, `community/service-documents/${encodeURIComponent(syncId)}/assets/${encodeURIComponent(assetId)}`).catch(() => null);
+    }
+    if (await space.store.hasAsset(keptId)) assetBuffers.set(assetId, await fs.promises.readFile(space.store.assetPath(keptId)));
+    else missing.push(assetId);
+  }
+  if (missing.length) failMainOperation('SERVICE_ASSETS_MISSING', `${missing.length === 1 ? 'A picture or video' : `${missing.length} pictures or videos`} of this service ${missing.length === 1 ? 'isn’t' : 'aren’t'} on this computer yet. Connect to the internet once to keep them here.`);
+  const store = getPrepareServices().serviceProjectStore;
+  const existing = await store.read(project.id).catch(() => null);
+  const installed = await store.installSharedSnapshot(project, { expectedRevisionId: existing?.revisionId ?? null, reason: 'community-snapshot', assetBuffers });
+  return {
+    projectId: installed.project?.id || project.id,
+    revisionId: installed.revisionId
+  };
+}
+
+/** What starting would do with these presentations (the ones Load has, unless others are given). */
+function planLibreShowStart(request = {}, presentations = appState.presentations) {
+  const { planShowStart } = require('./src/services/libre-show/ShowPlanner');
+  const native = Object.values(presentations).find(presentation => presentation?.renderer === 'native-cue');
+  return planShowStart({
+    profile: activeVenueProfile || {},
+    displays: appState.displays,
+    presentations: loadedPresentationSummary(presentations),
+    presentationScreens: native?.presentationScreens || null,
+    loadMode: request?.sourceMode === 'pptx' ? 'pptx' : 'syncshow',
+    leftOutScreenIds: Array.isArray(request?.leftOutScreenIds) ? request.leftOutScreenIds.map(String) : [],
+    testOutput: request?.testOutput === true,
+    testOutputSettings: readTestOutputSettings(),
+    mode: request?.mode,
+    singleRoleId: request?.singleRoleId ? String(request.singleRoleId) : null,
+    serviceOutputDecisions: request?.decisions && typeof request.decisions === 'object' ? request.decisions : {}
+  });
+}
+
+/** How the running show was started, so the next service goes on the same TVs without asking again. */
+function runningShowChoices() {
+  const outputs = appState.activeLaunchPlan?.outputs || [];
+  const shown = new Set(outputs.map(outputScreenId));
+  const native = Object.values(appState.presentations).find(presentation => presentation?.renderer === 'native-cue');
+  return {
+    leftOutScreenIds: (native?.presentationScreens?.screenIds || []).filter(id => !shown.has(id)),
+    singleRoleId: outputs.length === 1 ? outputs[0].sourceRoleId : null,
+    testOutput: activeTestOutputSettings !== null
+  };
+}
+
+/** The engine's steps of a switch, in the order ServiceSwitch takes them. */
+const serviceSwitch = new ServiceSwitch({
+  authorize() {
+    if (displayStartInProgress) failMainOperation('LOAD_BUSY', 'The screens are still starting. Wait a moment, then try again.');
+    if (isConverting || conversionQueue.length > 0 || presentationMutationInProgress) failMainOperation('LOAD_BUSY', 'Wait for the presentation currently being loaded.');
+    authorizeLocalShowCommand('session.end');
+  },
+
+  current() {
+    if (!appState.activeLaunchPlan) return null;
+    return { sessionId: outputSessionId, plan: appState.activeLaunchPlan, profile: activeVenueProfile, title: shownService()?.title || '' };
+  },
+
+  isCurrent: old => old.sessionId === outputSessionId && old.plan === appState.activeLaunchPlan && old.profile === activeVenueProfile,
+
+  async prepare({ syncId, leftOutScreenIds, singleRoleId }) {
+    const running = runningShowChoices();
+    const installed = await installLibreShowService(syncId);
+    const services = getPrepareServices();
+    const selected = await services.serviceProjectStore.read(installed.projectId);
+    if (selected.revisionId !== installed.revisionId) failMainOperation('PROJECT_CONFLICT', 'This service changed while it was getting ready. Try again.');
+    requirePublishableService(selected);
+    const title = selected.project.title || '';
+    let published;
+    try {
+      published = await services.showPackagePublisher.publish({
+        projectId: installed.projectId,
+        revisionId: installed.revisionId,
+        roleMapping: nativeProjectRoleMapping(selected.project),
+        width: CONFIG.displayWidth,
+        height: CONFIG.displayHeight,
+        thumbnailWidth: CONFIG.thumbnailWidth
+      });
+    } catch (error) {
+      if (!['TEXT_OVERFLOW', 'TEXT_RENDER_FAILED', 'UNSUPPORTED_PRESET'].includes(error?.code)) throw error;
+      failMainOperation('SWITCH_NEEDS_PICTURES', `“${title}” has a slide libre.show can’t draw itself (${error.message}). The slides can be made into pictures, but only after the service on the TVs ends.`);
+    }
+    const presentations = Object.fromEntries(enabledPresentationRoleIds()
+      .filter(roleId => published.presentations[roleId])
+      .map(roleId => [roleId, published.presentations[roleId]]));
+    updateDisplayList();
+    const plan = planLibreShowStart({
+      leftOutScreenIds: leftOutScreenIds || running.leftOutScreenIds,
+      singleRoleId: singleRoleId || running.singleRoleId,
+      testOutput: running.testOutput
+    }, presentations);
+    if (!plan.ready) return { ready: false, plan, title };
+    Object.assign(plan.request, { expectedProjectId: installed.projectId, expectedRevisionId: installed.revisionId });
+    const launchPlan = resolveLaunchPlan({
+      presentations,
+      outputs: running.testOutput ? plan.request.outputs.map(output => ({ ...output, displayId: `test-output:${output.id}` })) : plan.request.outputs,
+      decisions: plan.request.decisions,
+      preferredTimelineRoleId: plan.request.preferredTimelineRoleId
+    });
+    return { ready: true, plan, title, published, presentations, launchPlan };
+  },
+
+  // A slide or a Bible passage on its way to the TVs lands first.
+  async settle() {
+    const until = Date.now() + 16_000;
+    while (activeLiveCueNavigation !== null || liveCueTransitionCoordinator?.isPending() || pendingBibleLookup || pendingBibleOverlay) {
+      if (Date.now() > until) failMainOperation('LIVE_CUE_TRANSITION_BUSY', 'The TVs are still changing slides. Try again in a moment.');
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  },
+
+  activate: next => activateCurrentPreparedService(getPrepareServices(), next.published),
+  deactivate: receipt => rollbackCurrentPreparedServiceActivation(getPrepareServices(), receipt),
+
+  canReuseScreens: next => activeShowControlMode === 'full' && !activePreviewOnly && !outputRecovery
+    && outputsShouldBeVisible && ['live', 'cleared'].includes(outputLifecyclePhase)
+    && currentLiveCueTransitionOutputs().accepted === true
+    && sameScreens(appState.activeLaunchPlan, next.launchPlan),
+
+  // From here to showFirstSlide nothing is awaited, so no other slide change can come in between.
+  swap(next, receipt) {
+    const before = {
+      presentations: appState.presentations,
+      launchPlan: appState.activeLaunchPlan,
+      totalSlides: appState.totalSlides,
+      slide: appState.currentSlide,
+      cleared: appState.isCleared,
+      restore: currentPreparedServiceRestore
+    };
+    putServiceOnOpenScreens(next.presentations, next.launchPlan, 0);
+    currentPreparedServicePointer = receipt.pointer;
+    setCurrentPreparedServiceRestore('restored', receipt.pointer);
+    return before;
+  },
+
+  showFirstSlide: () => goToSlideConfirmed(0, { forceRefresh: true, skipBackstage: true, callerRecovers: true }),
+  wasInterrupted: liveCueNavigationWasPreempted,
+
+  async restore(before, receipt, failure) {
+    putServiceOnOpenScreens(before.presentations, before.launchPlan, before.slide);
+    currentPreparedServicePointer = receipt.previousPointer;
+    currentPreparedServiceRestore = before.restore;
+    await rollbackCurrentPreparedServiceActivation(getPrepareServices(), receipt)
+      .catch(error => console.warn('[Switch service] The service to reopen after a restart was not put back:', error.code || error.message));
+    recordScreenDiagnostics('service-switch-failed', { error: new Error(failure?.message || failure?.code || 'unknown') });
+    const answering = !['LIVE_CUE_OUTPUT_UNRESPONSIVE', 'LIVE_CUE_TRANSITION_TIMEOUT'].includes(failure?.code);
+    if (answering) {
+      // The windows are fine; only the new slide was not. They start this slide with a clean record.
+      for (const [outputId, { win, sessionId }] of outputWindows) {
+        const target = { outputId, sessionId, sender: win.webContents };
+        outputHealthTracker.register(target);
+        outputHealthTracker.markCleared(target);
+      }
+      const back = before.cleared ? clearAllDisplays()
+        : await goToSlideConfirmed(before.slide, { forceRefresh: true, skipBackstage: true, instantRefresh: true });
+      if (back.accepted === true || outputRecovery || liveCueNavigationWasPreempted(back)) return;
+    }
+    // A TV window stopped answering: new windows open on the old service's slide.
+    requestOutputRecovery('service-switch-failed', { resumeVisible: true, resumeCleared: before.cleared, force: true });
+  },
+
+  async letGo() {
+    const powerPointReceipt = activePowerPointShowReceipt;
+    // The open windows are only let go of here, not closed: their last picture stays on the TVs.
+    const held = [...outputWindows.values()].map(entry => entry.win).filter(win => win && !win.isDestroyed());
+    if (testOutputBackground && !testOutputBackground.isDestroyed()) held.push(testOutputBackground);
+    for (const win of held) win.webContents.setAudioMuted(true);
+    outputWindows = new Map();
+    testOutputBackground = null;
+    destroyOutputWindows();
+    // PowerPoints shown until now are remembered for the sermon recording, as when their show is ended.
+    await finalizePowerPointServiceHandoff(powerPointReceipt, outputSessionId)
+      .catch(error => console.warn('[Switch service] The PowerPoints that were on were not remembered:', error.code || error.message));
+    return held;
+  },
+
+  load(next, receipt) {
+    installPreparedPresentations(next.presentations, Object.keys(next.presentations));
+    currentPreparedServicePointer = receipt.pointer;
+    setCurrentPreparedServiceRestore('restored', receipt.pointer);
+  },
+
+  start: next => startShow(next.plan.request),
+  // The new windows were drawn before they were shown; give the TVs a few frames to put them on top.
+  covered: () => new Promise(resolve => setTimeout(resolve, 400)),
+  release(held) {
+    for (const win of held) if (!win.isDestroyed()) win.destroy();
+  }
+});
+
+/** The screens stay open; what they are showing changes to these presentations, at this slide. */
+function putServiceOnOpenScreens(presentations, launchPlan, slide) {
+  appState.presentations = presentations;
+  presentationRevision += 1;
+  appState.activeLaunchPlan = launchPlan;
+  appState.totalSlides = launchPlan.totalSlides;
+  appState.currentSlide = slide;
+  activeVideoPlayback = null;
+  activeVolunteerShowBinding = createActiveVolunteerShowBinding(launchPlan, showGateway.getState().outputSessionId);
+  for (const output of launchPlan.outputs) outputWindows.get(output.id).output = output;
 }
 
 function createControlWindow() {
@@ -8099,7 +8312,8 @@ function createControlWindow() {
       sandbox: true,
       preload: path.join(__dirname, 'preload.js')
     },
-    icon: path.join(__dirname, 'assets', 'icon.png'),
+    // Windows picks the drawing made for its taskbar's size out of the .ico.
+    icon: path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     title: 'libre.show',
     show: false
   });
@@ -9542,7 +9756,7 @@ function markLiveCueTransitionFailure(outputs, sessionId, cueIndex) {
   }
 }
 
-async function goToSlideConfirmed(slideIndex, { forceRefresh = false, skipBackstage = false, instantRefresh = false } = {}) {
+async function goToSlideConfirmed(slideIndex, { forceRefresh = false, skipBackstage = false, instantRefresh = false, callerRecovers = false } = {}) {
   const launchPlan = appState.activeLaunchPlan;
   if (!launchPlan) {
     return { accepted: false, code: 'NO_ACTIVE_SHOW', message: 'There is no active Show.' };
@@ -9687,6 +9901,8 @@ async function goToSlideConfirmed(slideIndex, { forceRefresh = false, skipBackst
       || failure.code === 'OUTPUT_SESSION_REPLACED';
     if (sameSession && !intentionallyPreempted) {
       markLiveCueTransitionFailure(outputs, sessionId, slideIndex);
+      // Switching services puts the old service back itself, instead of a black screen.
+      if (callerRecovers) return failure;
       if (
         failure.code === 'LIVE_CUE_OUTPUT_UNRESPONSIVE'
         || failure.code === 'LIVE_CUE_TRANSITION_TIMEOUT'
@@ -26976,6 +27192,35 @@ async function offerLegacyServiceFallback(error, selected, roleMapping, isCurren
   } };
 }
 
+/** Refuses a service that can't be drawn for the TVs yet; otherwise gives its readiness review. */
+function requirePublishableService(selected) {
+  if (isPowerPointCompanionProject(selected.project)) {
+    failMainOperation(
+      'CURRENT_SERVICE_COMPANION_NOT_PUBLISHABLE',
+      'This is a sermon record for the loaded PowerPoints. Return to Load to show the original presentations.'
+    );
+  }
+  const readiness = analyzeServiceProjectReadiness(selected.project, {
+    waivers: selected.project.planning?.readinessWaivers || []
+  });
+  if (selected.project.planning?.status !== undefined) {
+    if (selected.project.planning.status !== 'ready') {
+      failMainOperation(
+        'SERVICE_PLAN_NOT_READY',
+        'Mark this reviewed service plan Ready before preparing its Show Package.'
+      );
+    }
+    if (!readiness.ready) {
+      failMainOperation(
+        'SERVICE_READINESS_BLOCKED',
+        'This service changed after readiness review. Resolve its blockers before preparing Load.',
+        { blockers: readiness.blockers }
+      );
+    }
+  }
+  return readiness;
+}
+
 ipcMain.handle('prepare:projects:publish', async (event, request = {}) => {
   requireControlSender(event);
   requirePrepareRequest(request, 16 * 1024);
@@ -27007,30 +27252,7 @@ ipcMain.handle('prepare:projects:publish', async (event, request = {}) => {
       { currentRevisionId: selected.revisionId, expectedRevisionId: revisionId }
     );
   }
-  if (isPowerPointCompanionProject(selected.project)) {
-    failMainOperation(
-      'CURRENT_SERVICE_COMPANION_NOT_PUBLISHABLE',
-      'This is a sermon record for the loaded PowerPoints. Return to Load to show the original presentations.'
-    );
-  }
-  const readiness = analyzeServiceProjectReadiness(selected.project, {
-    waivers: selected.project.planning?.readinessWaivers || []
-  });
-  if (selected.project.planning?.status !== undefined) {
-    if (selected.project.planning.status !== 'ready') {
-      failMainOperation(
-        'SERVICE_PLAN_NOT_READY',
-        'Mark this reviewed service plan Ready before preparing its Show Package.'
-      );
-    }
-    if (!readiness.ready) {
-      failMainOperation(
-        'SERVICE_READINESS_BLOCKED',
-        'This service changed after readiness review. Resolve its blockers before preparing Load.',
-        { blockers: readiness.blockers }
-      );
-    }
-  }
+  const readiness = requirePublishableService(selected);
   const roleMapping = nativeProjectRoleMapping(selected.project);
   // Native services use the same stable 16:9 logical canvas as their presets.
   // Picking the largest connected display here can accidentally inherit a
@@ -27338,7 +27560,10 @@ ipcMain.handle('slides:getList', async (event, language) => {
 
 ipcMain.handle('display:start', async (event, options = {}) => {
   requireControlSender(event);
+  return startShow(options);
+});
 
+async function startShow(options) {
   if (!options || typeof options !== 'object' || Array.isArray(options)) {
     throw new TypeError('Launch options must be an object');
   }
@@ -27723,7 +27948,7 @@ ipcMain.handle('display:start', async (event, options = {}) => {
     }
     notifyTranslationChanged();
   }
-});
+}
 
 ipcMain.handle('display:stop', async (event) => {
   requireControlSender(event);

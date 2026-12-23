@@ -64,3 +64,19 @@ jobs:
       - name: Rehearse screen reconnection and repeated backstage additions (Linux)
         if: runner.os == 'Linux'
         run: xvfb-run -a --server-args="-screen 0 2560x1440x24" npm run test:screen-recognition-electron
+
+      - name: Rehearse switching services
+        if: runner.os != 'Linux'
+        run: npm run test:service-switch-electron
+
+      - name: Rehearse switching services (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a --server-args="-screen 0 2560x1440x24" npm run test:service-switch-electron
+
+      - name: Measure button text in this system's font
+        if: runner.os != 'Linux'
+        run: npm run test:button-centering-electron
+
+      - name: Measure button text in this system's font (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a --server-args="-screen 0 2560x1440x24" npm run test:button-centering-electron

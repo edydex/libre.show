@@ -414,6 +414,22 @@ test('real loopback lifecycle enforces security, pairing, commands, replay, SSE,
   assert.equal(badThumbnailSession.status, 409);
   assert.equal(badThumbnailSession.json.error.code, 'STALE_OUTPUT_SESSION');
 
+  // Another service takes over the same screens: the phone stays paired, gets the new list, and a
+  // picture asked for by the old list is refused instead of showing the wrong slide.
+  gateway.state.catalogId = 'slides-1';
+  const morning = await request(port, { requestPath: '/api/v1/state', cookie });
+  gateway.state.catalogId = 'slides-2';
+  gateway.state.service = { projectId: 'private-project', revisionId: 'r1', title: 'Evening' };
+  gateway.state.cues[0].text = 'Evening 1';
+  const evening = await request(port, { requestPath: '/api/v1/state', cookie });
+  assert.equal(evening.json.state.outputSessionId, morning.json.state.outputSessionId);
+  assert.equal(evening.json.state.catalogId, 'slides-2');
+  assert.equal(Object.hasOwn(evening.json.state, 'service'), false, 'phones are not told which service it is');
+  assert.equal((await request(port, { requestPath: morning.json.state.currentCue.thumbnailUrl, cookie })).status, 409);
+  assert.equal((await request(port, { requestPath: evening.json.state.currentCue.thumbnailUrl, cookie })).status, 200);
+  const eveningPage = await request(port, { requestPath: `/api/v1/cues?outputSessionId=${OUTPUT_SESSION_ID}&offset=0&limit=2`, cookie });
+  assert.equal(eveningPage.json.cues[0].text, 'Evening 1');
+
   const nextCommand = commandBody();
   const next = await request(port, {
     requestPath: '/api/v1/commands',
