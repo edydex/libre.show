@@ -8,6 +8,7 @@ import { deckFor, prepareLoaded, rowsFor, slideFields } from './editing.js'
 import { servicePath } from './paths.js'
 import { openLink, readComments } from './sharing.js'
 import SlideView from './SlideView.jsx'
+import Symbol from '../components/Symbol.jsx'
 
 const ROLE_NOTE = { viewer: 'View only', commenter: 'Can comment', editor: 'Can edit' }
 const day = value => value ? new Date(`${value}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : ''
@@ -83,9 +84,9 @@ export default function ViewPage({ link = false }) {
         </div>
         {deckIndex >= 0 ? <SlideView show={loaded.show} deck={deck} index={deckIndex} screen={screen} animate={false} /> : <p className="muted">This service has no slides yet.</p>}
         {rows.length > 0 && <div className="show-view__nav">
-          <button type="button" className="button" onClick={() => go(index - 1)} disabled={index === 0}>‹ Previous</button>
+          <button type="button" className="button" onClick={() => go(index - 1)} disabled={index === 0}><Symbol name="back" /><span>Previous</span></button>
           <span className="muted">{index + 1} of {rows.length}</span>
-          <button type="button" className="button button--primary" onClick={() => go(index + 1)} disabled={index === rows.length - 1}>Next ›</button>
+          <button type="button" className="button button--primary" onClick={() => go(index + 1)} disabled={index === rows.length - 1}><span>Next</span><Symbol name="forward" /></button>
         </div>}
         {talk && <Comments syncId={loaded.syncId} role={role} comments={comments} onChange={setComments} slideTitle={row?.title}
           current={row ? { itemId: row.itemId, screen, fields } : null}

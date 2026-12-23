@@ -31,6 +31,16 @@ button { font: inherit; }
   border: 1px solid var(--line); background: var(--surface); color: var(--text); cursor: pointer; text-decoration: none; }
 .button--primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; }
 .button:disabled { opacity: .6; cursor: default; }
+/* The words of a button sit in its middle by their capital letters. Fonts leave uneven room above and below
+   (Windows' Segoe UI the most), so centering the line alone left the words low. Trimming that room works on
+   blocks, not on the row of a flex button: a button with only words is a block, one with an icon has its words in a span. */
+.symbol { flex: none; width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.button > .symbol--back { margin-left: -.35em; }
+.button > .symbol--forward { margin-right: -.35em; }
+@supports (text-box: trim-both cap alphabetic) {
+  .button:where(:not(:has(> svg))) { display: inline-block; align-content: center; text-align: center; text-box: trim-both cap alphabetic; }
+  .button > span, .show__link > span, .show__screens button > span { text-box: trim-both cap alphabetic; }
+}
 .field { display: grid; gap: .3rem; }
 .field input, .field select, .field textarea { width: 100%; min-width: 0; min-height: 2.75rem; padding: .5rem .8rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
 .muted { color: var(--muted); }
@@ -297,7 +307,7 @@ rect.show-draw { transform-box: fill-box; transform-origin: left center; animati
 .show { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; }
 .show--message { padding: 1rem; align-content: start; gap: 1rem; }
 .show__bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; padding: max(.6rem, env(safe-area-inset-top)) 1rem .6rem; border-bottom: 1px solid var(--line); background: var(--surface); position: sticky; top: 0; z-index: 5; }
-.show__back { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid var(--line); border-radius: 50%; color: var(--text); text-decoration: none; font-size: 1.5rem; line-height: 1; }
+.show__back { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; padding: 0; border: 1px solid var(--line); border-radius: 50%; color: var(--text); text-decoration: none; }
 .show__title { display: grid; min-width: 0; flex: 1 1 8rem; }
 .show__bar-end { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .show__title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -384,7 +394,7 @@ rect.show-draw { transform-box: fill-box; transform-origin: left center; animati
 .show-run__grid-head > strong { margin-right: auto; }
 .show-run__jump select { min-height: 2.5rem; max-width: 12rem; padding: .3rem .6rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; }
 .show-run__size { display: inline-flex; gap: .3rem; }
-.show-run__size .button { width: 2.5rem; min-height: 2.5rem; padding: 0; font-size: 1.2rem; line-height: 1; }
+.show-run__size .button { width: 2.5rem; min-height: 2.5rem; padding: 0; }
 .show-run__grid { display: grid; gap: 1.1rem; align-content: start; }
 .show-run__part-title { display: flex; justify-content: space-between; align-items: baseline; gap: .6rem; margin: 0 0 .5rem; padding-bottom: .3rem; border-bottom: 1px solid var(--line);
   color: var(--muted); font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }
@@ -823,7 +833,7 @@ rect.show-draw { transform-box: fill-box; transform-origin: left center; animati
 .show-add__drop strong { font-size: 1.15rem; }
 .show-add__drop p { max-width: 20rem; font-size: .95rem; }
 /* Building a template: its name where a service's title is, and whether new services start with it. */
-button.show__back { background: var(--surface); font: inherit; font-size: 1.5rem; cursor: pointer; }
+button.show__back { background: var(--surface); cursor: pointer; }
 .show-edit__template-name { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .6rem; flex: 1 1 16rem; min-width: 0; }
 .show-edit__template-name input { flex: 1 1 12rem; min-width: 0; max-width: 24rem; min-height: 2.5rem; padding: .3rem .7rem; border: 1px solid var(--line); border-radius: 10px;
   background: var(--surface); color: var(--text); font: inherit; font-weight: 600; font-size: 1.05rem; }
@@ -1136,3 +1146,13 @@ td.show-songs__songbook, td.show-songs__updatedAt { white-space: nowrap; color: 
 .show-run__bible svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .show-bible__live { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface, transparent); }
 .show-settings__languages { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: .75rem; }
+
+/* The same for the buttons that are not a .button (see there): the choices in a row, chips, tabs, links. */
+@supports (text-box: trim-both cap alphabetic) {
+  :is(.show__screens, .show-edit__seg, .show-edit__size, .show-library__filter, .songs-filter) > button:not(:has(> svg)), .show-song__chip:not(:has(> svg)), .show-format__button:not(.show-format__button--wide, :has(> svg)),
+  .segments__item:not(:has(> svg)), .show-add__blank:not(:has(> svg)) { display: inline-block; align-content: center; text-align: center; text-box: trim-both cap alphabetic; }
+  @media (min-width: 900px) { /* there each kind has a second line */
+    .show-add__kind-text > :first-child { text-box: trim-start cap alphabetic; }
+    .show-add__kind-text > small { text-box: trim-end cap alphabetic; }
+  }
+}

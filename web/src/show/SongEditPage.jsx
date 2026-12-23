@@ -5,6 +5,7 @@ import { failureText } from '../lib/toast.js'
 import { MAX_CATEGORY_LENGTH, OLDER_SERVER_CATEGORIES, SONGS, SONG_CATEGORIES, categoryNames, listSongs, readSong, records, slideCount, songForm, songRecord } from './library.js'
 import { PUBLICATION } from './SongLibraryPage.jsx'
 import { SongImport } from './SongImport.jsx'
+import Symbol from '../components/Symbol.jsx'
 
 const RIGHTS = [['needs-review', 'Needs review'], ['public-domain', 'Public domain'], ['licensed', 'Covered by our church license'], ['permission-granted', 'Direct permission received'],
   ['community-translation', 'Community or oral translation'], ['mixed', 'Mixed (explain in the notes)'], ['metadata-only', 'Listing only: no words or music included']]
@@ -107,7 +108,7 @@ export default function SongEditPage() {
   if (!form) return <main className="show-song"><p className={error ? 'error' : 'muted'} role={error ? 'alert' : 'status'}>{error || 'Loading…'}</p></main>
   return <div className="show-song">
     <header className="show__bar">
-      <Link to="/songs" className="show__back" aria-label="Back to songs" onClick={event => { if (dirty && !window.confirm('Leave without saving your changes?')) event.preventDefault() }}>‹</Link>
+      <Link to="/songs" className="show__back" aria-label="Back to songs" onClick={event => { if (dirty && !window.confirm('Leave without saving your changes?')) event.preventDefault() }}><Symbol name="back" /></Link>
       <div className="show__title"><strong>{form.title || form.russianTitle || 'New song'}</strong><small>{!loaded ? 'Not saved yet' : dirty ? 'Not saved yet' : 'Saved'}</small></div>
       <div className="show__bar-end">
         <button type="button" className="button button--primary" onClick={() => save()} disabled={saving || (loaded && !dirty) || !form.title.trim()}>{saving ? 'Saving…' : loaded && !dirty ? 'Saved' : 'Save'}</button>

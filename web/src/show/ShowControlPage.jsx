@@ -13,6 +13,7 @@ import { armed, clock, forward, isOver, pause, play, positionOf, seek, toStart }
 import { isDesktop } from '../lib/host.js'
 import { useDesktopScreens } from './desktop/useDesktopScreens.js'
 import { desktop } from './desktop/desktop.js'
+import Symbol from '../components/Symbol.jsx'
 
 // In the desktop app the TVs are the desktop's own windows (see desktop/useDesktopScreens.js).
 const ScreensSheet = lazy(() => import('./desktop/ScreensSheet.jsx'))
@@ -309,7 +310,7 @@ export default function ShowControlPage() {
 
   return <div className={`show show-run${tool ? ' show--marking' : ''}`}>
     <header className="show__bar">
-      <Link to={SHOW_HOME} className="show__back" aria-label="Back to services">‹</Link>
+      <Link to={SHOW_HOME} className="show__back" aria-label="Back to services"><Symbol name="back" /></Link>
       <div className="show__title"><strong>{deck.title}</strong><small>{index + 1} of {deck.slides.length}{part ? ` · ${part}` : ''}</small></div>
       <div className="show__bar-end">
         <Link className="button show__edit" to={servicePath(syncId, 'edit')}>Edit</Link>
@@ -349,8 +350,8 @@ export default function ShowControlPage() {
                 {sections.map(section => <option key={section.start} value={section.start}>{section.title}</option>)}
               </select></label>}
             <span className="show-run__size" role="group" aria-label="Slide size">
-              <button type="button" className="button" onClick={() => setSize(value => Math.max(0, value - 1))} disabled={size === 0} aria-label="Smaller slides">−</button>
-              <button type="button" className="button" onClick={() => setSize(value => Math.min(THUMB_SIZES.length - 1, value + 1))} disabled={size === THUMB_SIZES.length - 1} aria-label="Larger slides">+</button>
+              <button type="button" className="button" onClick={() => setSize(value => Math.max(0, value - 1))} disabled={size === 0} aria-label="Smaller slides"><Symbol name="minus" /></button>
+              <button type="button" className="button" onClick={() => setSize(value => Math.min(THUMB_SIZES.length - 1, value + 1))} disabled={size === THUMB_SIZES.length - 1} aria-label="Larger slides"><Symbol name="plus" /></button>
             </span>
           </div>
           <SlideGrid show={show} deck={deck} sections={sections} index={index} screen={screen} size={THUMB_SIZES[size]} scroller={wide ? grid : null} gridRef={grid} onPick={pick} onScreen={!isDesktop || onTvs} />
@@ -367,9 +368,9 @@ export default function ShowControlPage() {
         </div>
         {!wide && canMark && <>{tools}{hint}</>}
         <div className="show__nav">
-          <button type="button" className="button" onClick={() => go(-1)} disabled={index === 0}>‹ Back</button>
+          <button type="button" className="button" onClick={() => go(-1)} disabled={index === 0}><Symbol name="back" /><span>Back</span></button>
           <button type="button" className={`button${shownBlank ? ' button--primary' : ''}`} aria-pressed={shownBlank} onClick={toggleBlank}>{shownBlank ? 'Show' : 'Blank'}</button>
-          <button type="button" className="button button--primary" onClick={() => go(1)} disabled={index >= deck.slides.length - 1}>Next ›</button>
+          <button type="button" className="button button--primary" onClick={() => go(1)} disabled={index >= deck.slides.length - 1}><span>Next</span><Symbol name="forward" /></button>
         </div>
         {wide && canMark && tools}
         {onTvs && playback && <p className="muted show-run__tv-video">Video: Right or Space plays it; then Space pauses or resumes, and Right goes on.</p>}

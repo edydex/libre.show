@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { SHOW_HOME } from '../paths.js'
 import { desktop, desktopHost } from './desktop.js'
 import { desktopMessage, useDesktopScreens } from './useDesktopScreens.js'
+import Symbol from '../../components/Symbol.jsx'
 
 const ScreensSheet = lazy(() => import('./ScreensSheet.jsx'))
 
@@ -68,7 +69,7 @@ export default function PowerPointPage() {
 
   return <div className="app show-home show-settings">
     <header className="app__header">
-      <Link to={SHOW_HOME} className="button">‹ Services</Link>
+      <Link to={SHOW_HOME} className="button"><Symbol name="back" /><span>Services</span></Link>
       <span className="app__church">PowerPoint presentations<small>libre.show</small></span>
       {ready && <button type="button" className={`show__link${running ? ' show__link--on' : ''}`} onClick={() => setPanel(!panel)}>{running ? (screens.blank ? 'Blank on the TVs' : 'On the TVs') : 'Start the screens'}</button>}
     </header>
@@ -88,9 +89,9 @@ export default function PowerPointPage() {
       {slides.length > 0 && <section className="stack">
         <h2>Slides</h2>
         <div className="show__nav">
-          <button type="button" className="button" onClick={() => screens.previous()} disabled={!running}>‹ Back</button>
+          <button type="button" className="button" onClick={() => screens.previous()} disabled={!running}><Symbol name="back" /><span>Back</span></button>
           <button type="button" className={`button${screens.blank ? ' button--primary' : ''}`} disabled={!running} onClick={() => (screens.blank ? screens.restore() : screens.clear())}>{screens.blank ? 'Show' : 'Blank'}</button>
-          <button type="button" className="button button--primary" onClick={() => screens.next('right')} disabled={!running}>Next ›</button>
+          <button type="button" className="button button--primary" onClick={() => screens.next('right')} disabled={!running}><span>Next</span><Symbol name="forward" /></button>
         </div>
         <ol className="show-run__thumbs show-ppt__thumbs">
           {slides.map(slide => <li key={slide.index}>

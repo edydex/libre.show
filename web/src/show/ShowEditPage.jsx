@@ -23,6 +23,7 @@ import RowMenu, { ContextMenu } from './RowMenu.jsx'
 import ShareDialog from './ShareDialog.jsx'
 import { readComments } from './sharing.js'
 import { ExportItems, useTransfer } from './Transfer.jsx'
+import Symbol from '../components/Symbol.jsx'
 
 // Language names short enough for a phone's header, as on the Show page.
 const SHORT_NAMES = { english: 'Eng', russian: 'Рус' }
@@ -892,7 +893,7 @@ export default function ShowEditPage({ building = false }) {
   </div>
   return <div className={`show show-edit${building ? ' show-edit--template' : ''}`}>
     {building ? <header className="show__bar">
-      <button type="button" className="show__back" aria-label={from ? 'Back to the service' : 'Back to services'} onClick={leaveBuilder}>‹</button>
+      <button type="button" className="show__back" aria-label={from ? 'Back to the service' : 'Back to services'} onClick={leaveBuilder}><Symbol name="back" /></button>
       <div className="show-edit__template-name">
         <span className="show-edit__template-tag">Template</span>
         <input aria-label="Name in Templates" placeholder="Name it, such as Prayer of the week" value={meta.title} maxLength={200} onChange={event => setMeta(current => ({ ...current, title: event.target.value }))} />
@@ -912,7 +913,7 @@ export default function ShowEditPage({ building = false }) {
       </div>
     </header>
     : <header className="show__bar">
-      <Link to={sermon ? '/sermons' : SHOW_HOME} className="show__back" aria-label={sermon ? 'Back to sermons' : 'Back to services'}>‹</Link>
+      <Link to={sermon ? '/sermons' : SHOW_HOME} className="show__back" aria-label={sermon ? 'Back to sermons' : 'Back to services'}><Symbol name="back" /></Link>
       <div className="show__title"><strong>{project.title || 'Service'}</strong><small aria-live="polite">{saveState} · {slides.length} slides</small></div>
       {others.length > 0 && <div className="show-edit__people" role="group" aria-label="Also editing">
         {others.slice(0, 4).map(person => <button key={person.tab} type="button" className="show-edit__person" style={{ '--person': personColor(person.person) }}
@@ -970,9 +971,9 @@ export default function ShowEditPage({ building = false }) {
         <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => { const file = event.target.files?.[0]; if (file) uploadFiles([file], pictureFor.current) }} />
         <input ref={videoPicker} type="file" accept="video/mp4,video/webm,.mp4,.webm" hidden onChange={event => { const file = event.target.files?.[0]; if (file) uploadFiles([file], videoFor.current || 'slide') }} />
         {row && !section && <div className="show-edit__step" role="group" aria-label="Step through the slides">
-          <button type="button" className="button show-edit__icon" aria-label="Previous slide" disabled={slides.indexOf(row) <= 0} onClick={() => pickRow(slides[slides.indexOf(row) - 1])}>‹</button>
+          <button type="button" className="button show-edit__icon" aria-label="Previous slide" disabled={slides.indexOf(row) <= 0} onClick={() => pickRow(slides[slides.indexOf(row) - 1])}><Symbol name="back" /></button>
           <span><strong>{row.number}</strong> of {slides.length}</span>
-          <button type="button" className="button show-edit__icon" aria-label="Next slide" disabled={slides.indexOf(row) >= slides.length - 1} onClick={() => pickRow(slides[slides.indexOf(row) + 1])}>›</button>
+          <button type="button" className="button show-edit__icon" aria-label="Next slide" disabled={slides.indexOf(row) >= slides.length - 1} onClick={() => pickRow(slides[slides.indexOf(row) + 1])}><Symbol name="forward" /></button>
         </div>}
         {row && !section && marks.get(row.id) && <p className="show-edit__here-line">{marks.get(row.id).map(mark => <span key={mark.tab} className="show-edit__here" style={{ '--person': mark.color }}>
           {mark.typing ? `${mark.name} ${mark.name.startsWith('You') ? 'are' : 'is'} typing here` : `${mark.name} ${mark.name.startsWith('You') ? 'are' : 'is'} on this slide`}</span>)}</p>}
