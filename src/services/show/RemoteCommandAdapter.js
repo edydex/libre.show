@@ -101,6 +101,16 @@ function sanitizeOutput(output) {
   };
 }
 
+/** Which service is on the outputs. For the window on this computer; paired phones never get it. */
+function sanitizeService(service) {
+  if (!isRecord(service) || typeof service.projectId !== 'string' || !service.projectId) return null;
+  return {
+    projectId: boundedText(service.projectId, 160),
+    revisionId: boundedText(service.revisionId, 128),
+    title: boundedText(service.title, 200)
+  };
+}
+
 function sanitizeLocalOperatorState(rawOperator, hasSession) {
   const operator = isRecord(rawOperator) ? rawOperator : {};
   const mode = hasSession && operator.mode === 'volunteer'
@@ -272,6 +282,9 @@ class RemoteCommandAdapter {
       revision: this.stateRevision,
       outputSessionId: hasSession ? this.publicSessionId : null,
       phase,
+      service: hasSession ? sanitizeService(raw.service) : null,
+      starting: hasSession && raw.starting === true,
+      catalogId: hasSession ? boundedText(raw.catalogId, 80) : '',
       recovery: hasSession && ['waiting','reconnecting','failed'].includes(raw.recovery?.phase)
         ? {phase:raw.recovery.phase,reason:boundedText(raw.recovery.reason,80),attempt:Number(raw.recovery.attempt) || 0} : null,
       profileName: hasSession ? boundedText(raw.profileName, 120) : '',

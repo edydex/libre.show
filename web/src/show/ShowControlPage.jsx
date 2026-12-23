@@ -16,6 +16,7 @@ import { desktop } from './desktop/desktop.js'
 
 // In the desktop app the TVs are the desktop's own windows (see desktop/useDesktopScreens.js).
 const ScreensSheet = lazy(() => import('./desktop/ScreensSheet.jsx'))
+const SwitchTile = lazy(() => import('./desktop/SwitchTile.jsx'))
 const BiblePanel = lazy(() => import('./desktop/BiblePanel.jsx'))
 
 const TOOL_LABELS = { highlight: 'Highlight', underline: 'Underline', circle: 'Circle', pen: 'Pen', eraser: 'Eraser' }
@@ -107,6 +108,11 @@ export default function ShowControlPage() {
   // The desktop's TVs run this service: they decide which slide is on, and the page follows them.
   const onTvs = screens.phase !== 'off'
   const shownBlank = onTvs ? screens.blank : blank
+  // Another service is on them: this page only looks at its own until the question is answered with a switch.
+  const other = screens.otherService
+  const [declined, setDeclined] = useState(null)
+  const asksToSwitch = Boolean(other) && (panel === 'tvs' || declined !== other.title)
+  const tvsLabel = onTvs ? (screens.blank ? 'Blank on the TVs' : 'On the TVs') : screens.busy || (other ? 'Switch to this service' : 'Start the screens')
   // Marks and the video bar act on this page's own drawing; the desktop's TVs don't show them yet.
   const canMark = !onTvs
   useEffect(() => { if (screens.index !== null) { setIndex(screens.index); setDraft(null) } }, [screens.index])
@@ -313,9 +319,9 @@ export default function ShowControlPage() {
             <span className="show__long">{which === deck.stage ? 'Stage' : screenName(which)}</span><span className="show__short" aria-hidden="true">{SHORT_NAMES[which] || screenName(which)}</span></button>)}
         </div>}
         {isDesktop ? <button type="button" className={`show__link${onTvs ? ' show__link--on' : ''}`} onClick={() => setPanel(panel === 'tvs' ? null : 'tvs')}
-          aria-haspopup="dialog" aria-label={onTvs ? 'On the TVs. Screens' : 'Start the screens'}>
-          <Icon d="M3 4h18v12H3zM8 20h8M12 16v4" /><span className="show__long">{onTvs ? (screens.blank ? 'Blank on the TVs' : 'On the TVs') : 'Start the screens'}</span>
-          <span className="show__short" aria-hidden="true">{onTvs ? 'On' : 'Start'}</span></button>
+          aria-haspopup="dialog" aria-label={onTvs ? 'On the TVs. Screens' : tvsLabel}>
+          <Icon d="M3 4h18v12H3zM8 20h8M12 16v4" /><span className="show__long">{tvsLabel}</span>
+          <span className="show__short" aria-hidden="true">{onTvs ? 'On' : other ? 'Switch' : 'Start'}</span></button>
           : <button type="button" className={`show__link${count ? ' show__link--on' : ''}`} onClick={() => setPanel(panel === 'screen' ? null : 'screen')}
           aria-haspopup="dialog" aria-label={count ? `Presenting on ${count} screen${count === 1 ? '' : 's'}. Choose screens` : 'Present: choose screens'}>
           <Icon d="M3 4h18v12H3zM8 20h8M12 16v4" /><span className="show__long">{status}</span><span className="show__short" aria-hidden="true">{count ? `On ${count}` : 'Present'}</span></button>}
@@ -347,7 +353,7 @@ export default function ShowControlPage() {
               <button type="button" className="button" onClick={() => setSize(value => Math.min(THUMB_SIZES.length - 1, value + 1))} disabled={size === THUMB_SIZES.length - 1} aria-label="Larger slides">+</button>
             </span>
           </div>
-          <SlideGrid show={show} deck={deck} sections={sections} index={index} screen={screen} size={THUMB_SIZES[size]} scroller={wide ? grid : null} gridRef={grid} onPick={pick} />
+          <SlideGrid show={show} deck={deck} sections={sections} index={index} screen={screen} size={THUMB_SIZES[size]} scroller={wide ? grid : null} gridRef={grid} onPick={pick} onScreen={!isDesktop || onTvs} />
         </>}
       </section>
 
@@ -367,7 +373,7 @@ export default function ShowControlPage() {
         </div>
         {wide && canMark && tools}
         {onTvs && playback && <p className="muted show-run__tv-video">Video: Right or Space plays it; then Space pauses or resumes, and Right goes on.</p>}
-        {screens.error && panel !== 'tvs' && <p className="error" role="alert">{screens.error} <button type="button" className="button" onClick={screens.dismissError}>OK</button></p>}
+        {screens.error && panel !== 'tvs' && !asksToSwitch && <p className="error" role="alert">{screens.error} <button type="button" className="button" onClick={screens.dismissError}>OK</button></p>}
         {bibleLive && panel !== 'bible' && <div className="show-bible__live" role="status">
           <span><strong>{screens.bible?.reference || 'A Bible passage'}</strong> is on the TVs over the slides.</span>
           <button type="button" className="button button--primary" onClick={() => desktop.hideBiblePassage().catch(() => {})}>Back to the slides</button>
@@ -394,7 +400,8 @@ export default function ShowControlPage() {
       </section>
     </main>}
 
-    {panel === 'tvs' && <Suspense fallback={null}><ScreensSheet screens={screens} onClose={() => setPanel(null)} /></Suspense>}
+    {asksToSwitch && <Suspense fallback={null}><SwitchTile screens={screens} title={deck.title} onClose={() => { setDeclined(other.title); setPanel(null) }} /></Suspense>}
+    {panel === 'tvs' && !other && <Suspense fallback={null}><ScreensSheet screens={screens} onClose={() => setPanel(null)} /></Suspense>}
     {panel === 'bible' && <div className="show__sheet show-present" role="dialog" aria-label="Bible">
       <div className="show__sheet-head"><strong>Bible</strong><button type="button" className="button" onClick={() => setPanel(null)}>Done</button></div>
       <Suspense fallback={<p className="muted">Loading…</p>}><BiblePanel screens={screens} autoFocus /></Suspense>
@@ -443,7 +450,7 @@ function SectionList({ sections, index, onPick }) {
 }
 
 /** Every slide, drawn small, in its part of the service; the one on screen is outlined. */
-function SlideGrid({ show, deck, sections, index, screen, size, scroller, gridRef, onPick }) {
+function SlideGrid({ show, deck, sections, index, screen, size, scroller, gridRef, onPick, onScreen }) {
   // Where the slides scroll on their own (a computer), the one on screen stays in view.
   useEffect(() => { if (scroller) followSlide(gridRef.current) }, [index, gridRef, scroller])
   return <div className="show-run__grid" ref={gridRef} style={{ '--thumb': `${size}rem` }}>
@@ -455,7 +462,7 @@ function SlideGrid({ show, deck, sections, index, screen, size, scroller, gridRe
             aria-label={`Slide ${item.index + 1}: ${slideLabel(item, deck, screen)}`}>
             <span className="show-run__thumb-head"><span>{item.index + 1}</span>
               {item.cue.translationAction && <span className="show-run__cue">{item.cue.translationAction === 'start' ? '▶ Translate' : '■ Stop translating'}</span>}
-              {item.index === index && <span className="show-run__on">On screen</span>}</span>
+              {item.index === index && onScreen && <span className="show-run__on">On screen</span>}</span>
             <LazySlide show={show} deck={deck} index={item.index} screen={screen} scroller={scroller} />
             <span className="show-run__thumb-text">{slideLabel(item, deck, screen)}</span>
           </button>

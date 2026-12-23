@@ -5,24 +5,24 @@
 // planned with the venue's screen setup, and Show starts.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { desktop, desktopHost } from './desktop.js'
+import { onTvs } from './onTvs.js'
 
 /** "Error invoking remote method 'x': Error: The words" → "The words". */
 export const desktopMessage = reason => String(reason?.message || reason || 'That did not work. Please try again.')
   .replace(/^Error invoking remote method '[^']+':\s*/, '').replace(/^(?:[A-Za-z]*Error:\s*)+/, '')
 
-const LIVE = new Set(['live', 'cleared', 'hidden', 'interrupted'])
-
 /**
  * The desktop's screens for one service: { phase, index, outputs, busy, error, plan, ... }.
  * `phase` is 'off' (nothing on the TVs), or the desktop's: 'live', 'cleared' (blank), 'hidden',
- * 'interrupted'. `index` is the slide on the TVs while they run, else null.
+ * 'interrupted'. `index` is the slide on the TVs while they run, else null. `otherService` is
+ * { title } when the TVs show something else; `switchTo` puts this service there instead.
  */
 export function useDesktopScreens(syncId, deck, { powerPoint = false } = {}) {
   const [state, setState] = useState(null) // the desktop's show state
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  const [needsEnd, setNeedsEnd] = useState(false) // this service can't take over from the one on the TVs
   const [plan, setPlan] = useState(null)
-  const [mine, setMine] = useState(false) // these TVs show this service (not another one started elsewhere)
   const last = useRef(-1)
   // PowerPoint presentations (two files, one per language) run without a service.
   const enabled = Boolean(desktop && (syncId || powerPoint))
@@ -39,18 +39,14 @@ export function useDesktopScreens(syncId, deck, { powerPoint = false } = {}) {
     if (!enabled) return undefined
     let alive = true
     desktop.getShowState().then(next => alive && take(next)).catch(() => {})
-    // Already running when the page opens: they show this service if the desktop's loaded service is this one.
-    desktop.getAppState().then(app => {
-      if (!alive) return
-      if (powerPoint) setMine(!app?.serviceHandoff)
-      else if (app?.serviceHandoff?.project?.id && deck?.project?.id) setMine(app.serviceHandoff.project.id === deck.project.id)
-    }).catch(() => {})
     const stop = desktop.onShowStateChanged(change => take(change?.state || change))
     return () => { alive = false; stop?.() }
-  }, [enabled, take, deck?.project?.id, powerPoint])
+  }, [enabled, take])
 
-  const phase = state && LIVE.has(state.phase) && state.totalCues > 0 ? state.phase : 'off'
-  const running = phase !== 'off' && mine
+  // Until the service is read, the page can't tell whether it is the one on the TVs.
+  const projectId = powerPoint ? null : deck?.project?.id
+  const { phase, starting, other } = onTvs(projectId === undefined ? null : state, projectId)
+  const running = phase !== 'off'
   const index = running && Number.isInteger(state.currentCue?.index) ? state.currentCue.index : null
 
   /** Asks the desktop what starting would do: which TV shows which screen, and what is in the way. */
@@ -87,7 +83,6 @@ export function useDesktopScreens(syncId, deck, { powerPoint = false } = {}) {
       setBusy('Starting the screens…')
       const result = await desktop.startPresentation(next.request)
       if (!result?.success) throw new Error(result?.error || 'The screens could not be started.')
-      setMine(true)
       if (result.showState) take(result.showState)
       setBusy('')
       return true
@@ -96,6 +91,21 @@ export function useDesktopScreens(syncId, deck, { powerPoint = false } = {}) {
       return false
     }
   }, [enabled, prepare, check, take])
+
+  /** Puts this service on the TVs instead of the one there now. False: it stayed (see plan and error). */
+  const switchTo = useCallback(async (options = {}) => {
+    setError(''); setNeedsEnd(false); setBusy('Getting this service ready…')
+    try {
+      const result = await desktopHost.showSwitch({ ...options, syncId })
+      if (result.showState) take(result.showState)
+      setPlan(result.plan || null)
+      if (result.error) { setError(result.error); setNeedsEnd(result.code === 'SWITCH_NEEDS_PICTURES') }
+      return result.switched
+    } catch (reason) {
+      setError(desktopMessage(reason))
+      return false
+    } finally { setBusy('') }
+  }, [syncId, take])
 
   const act = useCallback(async (work, message = 'That did not work. Please try again.') => {
     setError('')
@@ -109,25 +119,27 @@ export function useDesktopScreens(syncId, deck, { powerPoint = false } = {}) {
 
   return {
     enabled,
-    phase: running ? phase : 'off',
-    otherService: phase !== 'off' && !mine,
+    phase,
+    otherService: other,
     blank: running && phase === 'cleared',
     index,
     outputs: running ? state?.outputs || [] : [],
     bible: running ? state?.bible || null : null,
     operator: state?.operator || null,
-    busy,
+    busy: busy || (starting ? 'Starting the screens…' : ''),
     error,
+    needsEnd,
     plan,
     check,
     start,
+    switchTo,
     goTo: target => act(() => desktop.navigateToSlide(target)),
     next: (input = 'right') => act(() => desktop.nextSlide(input)),
     previous: () => act(() => desktop.prevSlide()),
     clear: () => act(() => desktop.clearDisplays()),
     restore: () => act(() => desktop.showDisplays()),
     hide: () => act(() => desktop.stopPresentation()),
-    end: () => act(async () => { const result = await desktop.endPresentation(); setMine(false); return result }),
-    dismissError: () => setError(''),
+    end: () => act(() => desktop.endPresentation()),
+    dismissError: () => { setError(''); setNeedsEnd(false) },
   }
 }

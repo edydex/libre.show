@@ -190,6 +190,12 @@ function gatewayError(error) {
   return new RemoteProtocolError('REMOTE_INTERNAL_ERROR', 'Remote Control could not complete that request', 500);
 }
 
+/** A slide's picture. It names the slide list too: another service's slide 1 is another picture. */
+function thumbnailPath(index, outputSessionId, catalogId) {
+  return `/api/v1/cues/${index}/thumbnail?outputSessionId=${encodeURIComponent(outputSessionId)}`
+    + (catalogId ? `&slides=${encodeURIComponent(catalogId)}` : '');
+}
+
 class RemoteControlServer extends EventEmitter {
   constructor({
     showGateway,
@@ -649,6 +655,7 @@ class RemoteControlServer extends EventEmitter {
     this._sendJson(response, 200, {
       ok: true,
       outputSessionId: catalog.outputSessionId,
+      catalogId: catalog.catalogId,
       totalCues: catalog.totalCues,
       catalogCueCount: catalog.cues.length,
       offset,
@@ -661,13 +668,15 @@ class RemoteControlServer extends EventEmitter {
     if (typeof this.showGateway.readCueThumbnail !== 'function') {
       throw new RemoteProtocolError('THUMBNAILS_UNAVAILABLE', 'Cue previews are unavailable', 404);
     }
-    const queryEntries = [...parsedUrl.searchParams.entries()];
-    if (queryEntries.length !== 1 || queryEntries[0][0] !== 'outputSessionId') {
+    const queryKeys = [...parsedUrl.searchParams.keys()].join(',');
+    if (queryKeys !== 'outputSessionId' && queryKeys !== 'outputSessionId,slides') {
       throw new RemoteProtocolError('INVALID_THUMBNAIL_REQUEST', 'Cue preview request is invalid', 400);
     }
-    const requestedSessionId = queryEntries[0][1];
+    const requestedSessionId = parsedUrl.searchParams.get('outputSessionId');
+    const requestedSlides = parsedUrl.searchParams.get('slides');
     const before = await this._readState();
-    if (!before.outputSessionId || requestedSessionId !== before.outputSessionId) {
+    if (!before.outputSessionId || requestedSessionId !== before.outputSessionId
+      || (requestedSlides !== null && requestedSlides !== before.catalogId)) {
       throw new RemoteProtocolError('STALE_OUTPUT_SESSION', 'That cue preview belongs to an older Show', 409);
     }
     if (cueIndex >= before.totalCues) {
@@ -689,7 +698,7 @@ class RemoteControlServer extends EventEmitter {
       throw new RemoteProtocolError('INVALID_THUMBNAIL', 'Cue preview data is invalid', 502);
     }
     const after = await this._readState();
-    if (after.outputSessionId !== requestedSessionId) {
+    if (after.outputSessionId !== requestedSessionId || after.catalogId !== before.catalogId) {
       throw new RemoteProtocolError('STALE_OUTPUT_SESSION', 'The Show changed while loading that preview', 409);
     }
     this._assertCurrentDevice(device, generation);
@@ -817,7 +826,7 @@ class RemoteControlServer extends EventEmitter {
       const thumbnailUrl = cue.thumbnailAvailable === true
         && state.outputSessionId
         && typeof this.showGateway.readCueThumbnail === 'function'
-        ? `/api/v1/cues/${cue.index}/thumbnail?outputSessionId=${encodeURIComponent(state.outputSessionId)}`
+        ? thumbnailPath(cue.index, state.outputSessionId, state.catalogId)
         : null;
       return { ...cue, thumbnailUrl };
     };
@@ -835,6 +844,7 @@ class RemoteControlServer extends EventEmitter {
       throw new RemoteProtocolError('STALE_OUTPUT_SESSION', 'That cue list belongs to an older Show', 409);
     }
     if (this.cueCatalogCache?.outputSessionId === outputSessionId
+      && this.cueCatalogCache.catalogId === before.catalogId
       && this.cueCatalogCache.totalCues === before.totalCues) {
       return this.cueCatalogCache;
     }
@@ -857,7 +867,7 @@ class RemoteControlServer extends EventEmitter {
       ...cue,
       thumbnailUrl: cue.thumbnailAvailable === true
         && typeof this.showGateway.readCueThumbnail === 'function'
-        ? `/api/v1/cues/${cue.index}/thumbnail?outputSessionId=${encodeURIComponent(outputSessionId)}`
+        ? thumbnailPath(cue.index, outputSessionId, before.catalogId)
         : null
     });
     const routedCues = cues.map(thumbnailRoute);
@@ -865,11 +875,12 @@ class RemoteControlServer extends EventEmitter {
       throw new RemoteProtocolError('CUE_CATALOG_TOO_LARGE', 'The cue list is too large for Remote Control', 503);
     }
     const after = await this._readState();
-    if (after.outputSessionId !== outputSessionId) {
+    if (after.outputSessionId !== outputSessionId || after.catalogId !== before.catalogId) {
       throw new RemoteProtocolError('STALE_OUTPUT_SESSION', 'The Show changed while loading the cue list', 409);
     }
     const catalog = Object.freeze({
       outputSessionId,
+      catalogId: before.catalogId,
       totalCues: before.totalCues,
       cues: Object.freeze(routedCues.map(cue => Object.freeze(cue)))
     });
