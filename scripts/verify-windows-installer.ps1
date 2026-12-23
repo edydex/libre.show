@@ -67,6 +67,17 @@ try {
       throw "NSIS installed payload differs from the checked package: $relative"
     }
   }
+  # Shortcuts and the taskbar show the icon inside the program itself: ours, not Electron's.
+  $program = Join-Path $installRoot "$productName.exe"
+  if ((Get-Item -LiteralPath $program).VersionInfo.ProductName -ne $productName) { throw 'The installed program is not named after the app.' }
+  Add-Type -AssemblyName System.Drawing
+  $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($program).ToBitmap()
+  $green = 0
+  foreach ($x in 0..($icon.Width - 1)) { foreach ($y in 0..($icon.Height - 1)) {
+    $dot = $icon.GetPixel($x, $y)
+    if ($dot.A -gt 200 -and [Math]::Abs($dot.R - 63) -lt 12 -and [Math]::Abs($dot.G - 138) -lt 12 -and [Math]::Abs($dot.B - 115) -lt 12) { $green++ }
+  } }
+  if ($green -lt 80) { throw "The installed program does not carry libre.show's icon ($green matching pixels)." }
   $node = (Get-Command node -ErrorAction Stop).Source
   & $node (Join-Path $projectRoot 'scripts/verify-packaged-app-launch.js') --root $installRoot
   if ($LASTEXITCODE -ne 0) { throw 'The installed application failed its isolated launch smoke.' }

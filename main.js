@@ -8312,7 +8312,8 @@ function createControlWindow() {
       sandbox: true,
       preload: path.join(__dirname, 'preload.js')
     },
-    icon: path.join(__dirname, 'assets', 'icon.png'),
+    // Windows picks the drawing made for its taskbar's size out of the .ico.
+    icon: path.join(__dirname, 'assets', process.platform === 'win32' ? 'icon.ico' : 'icon.png'),
     title: 'libre.show',
     show: false
   });

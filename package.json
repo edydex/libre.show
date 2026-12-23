@@ -91,7 +91,7 @@
         }
       ],
       "icon": "assets/icon.ico",
-      "signAndEditExecutable": false
+      "signExecutable": false
     },
     "mac": {
       "artifactName": "${productName}-${version}-${arch}.${ext}",
@@ -167,7 +167,7 @@
       "license": "LICENSE.txt"
     },
     "dmg": {
-      "title": "SyncShow ${version}",
+      "title": "libre.show ${version}",
       "icon": "assets/icon-512.png",
       "contents": [
         {
