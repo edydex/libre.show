@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ServiceSwitch, sameScreens } = require('../src/services/show/ServiceSwitch');
+const { ServiceSwitch, sameScreens, placeAfterEdit } = require('../src/services/show/ServiceSwitch');
 
 /** An engine that writes down what is on the TVs at every step. */
 function engine(options = {}) {
@@ -23,9 +23,10 @@ function engine(options = {}) {
     async settle() { step('settle'); },
     async activate() { step('activate'); if (options.activate) options.activate(e); return receipt; },
     async deactivate(given) { step('deactivate'); given.undone = true; },
-    canReuseScreens: () => options.reuse !== false,
+    canReuseScreens: () => (typeof options.reuse === 'function' ? options.reuse(e) : options.reuse !== false),
+    isPlayingVideo: () => options.video === true,
     swap() { const before = { ...tvs }; step('swap'); return before; },
-    async showFirstSlide() {
+    async showSlide() {
       step('show');
       const answer = options.show ? options.show(e) : { accepted: true };
       if (answer.accepted) Object.assign(tvs, { service: 'Evening', slide: 0 });
@@ -126,6 +127,53 @@ test('a locked volunteer cannot switch, and two switches never run at once', asy
   assert.equal((await switcher.switchTo({ syncId: 'evening' })).switched, true, 'and the next one may start after');
 });
 
+test('an edited service is updated in place: the same windows, nothing ended or started', async () => {
+  const e = engine({ prepare: () => ({ ready: true, update: true, title: 'Morning' }) });
+  assert.deepEqual(await new ServiceSwitch(e).switchTo({ syncId: 'morning' }), { switched: true, sameScreens: true, updated: true });
+  assert.deepEqual(names(e.log), ['authorize', 'prepare', 'settle', 'authorize', 'activate', 'swap', 'show']);
+});
+
+test('nothing happens when the TVs already have the newest version', async () => {
+  const e = engine({ prepare: () => ({ ready: true, update: true, unchanged: true }) });
+  assert.deepEqual(await new ServiceSwitch(e).switchTo({ syncId: 'morning' }), { switched: true, sameScreens: true, updated: true });
+  assert.deepEqual(names(e.log), ['authorize', 'prepare']);
+});
+
+test('an update never starts the screens again by itself, and never cuts a video off', async () => {
+  const next = { ready: true, update: true, title: 'Morning' };
+  for (const [options, code] of [
+    [{ prepare: () => next, reuse: false }, 'UPDATE_NEEDS_START'],
+    [{ prepare: () => ({ ...next, ready: false, plan: {} }) }, 'UPDATE_NEEDS_START'],
+    [{ prepare: () => next, video: true }, 'UPDATE_VIDEO_PLAYING']
+  ]) {
+    const e = engine(options);
+    await assert.rejects(new ServiceSwitch(e).switchTo({ syncId: 'morning' }), { code });
+    assert.deepEqual(names(e.log), ['authorize', 'prepare', 'settle']);
+    assert.deepEqual(e.tvs, { service: 'Morning', slide: 12, lit: true });
+  }
+  // A TV unplugged in the last moment: the saved choice is undone too.
+  let looks = 0;
+  const e = engine({ prepare: () => next, reuse: () => (looks += 1) === 1 });
+  await assert.rejects(new ServiceSwitch(e).switchTo({ syncId: 'morning' }), { code: 'UPDATE_NEEDS_START' });
+  assert.deepEqual(names(e.log).slice(-2), ['activate', 'deactivate']);
+  assert.equal(e.receipt.undone, true);
+});
+
+test('changes a TV cannot show leave the earlier version on, and say so', async () => {
+  const e = engine({ prepare: () => ({ ready: true, update: true, title: 'Morning' }), show: () => ({ accepted: false, code: 'LIVE_CUE_OUTPUT_FAILED' }) });
+  await assert.rejects(new ServiceSwitch(e).switchTo({ syncId: 'morning' }), { code: 'SWITCH_SLIDE_FAILED', message: 'The changes could not be shown, so the earlier version is still on the TVs.' });
+  assert.deepEqual(e.tvs, { service: 'Morning', slide: 12, lit: true });
+});
+
+test('an edited service stays on its slide, wherever that went', () => {
+  const old = ['a', 'b', 'c', 'd'];
+  assert.equal(placeAfterEdit(old, 2, ['a', 'new', 'b', 'c', 'd']), 3, 'one added before it');
+  assert.equal(placeAfterEdit(old, 2, ['c', 'a', 'b', 'd']), 0, 'moved');
+  assert.equal(placeAfterEdit(old, 2, ['a', 'b', 'd']), 1, 'taken out: the one before, not the one after');
+  assert.equal(placeAfterEdit(old, 2, ['a', 'new', 'd']), 0);
+  assert.equal(placeAfterEdit(old, 2, ['x', 'y']), 0, 'nothing left of it');
+});
+
 test('nothing on the TVs: start instead of switching', async () => {
   const e = engine(); e.end();
   await assert.rejects(new ServiceSwitch(e).switchTo({ syncId: 'evening' }), { code: 'NO_ACTIVE_SHOW' });
@@ -156,7 +204,7 @@ test('getting the new service ready touches nothing the running show uses', () =
 });
 
 test('a failed slide is left to the switch, which puts the old one back instead of a black screen', () => {
-  assert.match(engineStep('showFirstSlide:', 'wasInterrupted'), /callerRecovers: true/);
+  assert.match(engineStep('async showSlide(', 'wasInterrupted'), /callerRecovers: true/);
   const confirmed = mainSource.slice(mainSource.indexOf('async function goToSlideConfirmed('));
   const kept = confirmed.indexOf('if (callerRecovers) return failure;');
   assert.ok(kept > 0 && kept < confirmed.indexOf('hideDisplayWindows();') && kept < confirmed.indexOf('clearAllDisplays();'));

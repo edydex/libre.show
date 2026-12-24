@@ -120,7 +120,8 @@ const {
   resolveNativeCuePayload,
   showRehearsalReceiptMatches,
   ServiceSwitch,
-  sameScreens
+  sameScreens,
+  placeAfterEdit
 } = require('./src/services/show');
 const { assertSelectedShowSource } = require('./src/services/show/SelectedShowSource');
 const { BibleLibrary, translations: bundledBibleTranslations } = require('./src/services/bible');
@@ -8064,7 +8065,17 @@ function registerLibreShowShow() {
     return plan;
   });
 
-  // Another service on the TVs instead of the one there now, without ending first.
+  // The service exactly as the TVs run it, which an edit since they started has not changed.
+  ipcMain.handle('libreShow:show:running', async event => {
+    requireControlSender(event);
+    const shown = appState.activeLaunchPlan ? shownService() : null;
+    if (!shown?.revisionId) return null;
+    const { project } = await getPrepareServices().serviceProjectStore.read(shown.projectId, { revisionId: shown.revisionId });
+    return { projectId: shown.projectId, revisionId: shown.revisionId, project };
+  });
+
+  // Another service on the TVs instead of the one there now, without ending first; or, for the
+  // service already there, its newest version.
   ipcMain.handle('libreShow:show:switch', async (event, request = {}) => {
     requireControlSender(event);
     try {
@@ -8160,6 +8171,9 @@ const serviceSwitch = new ServiceSwitch({
   async prepare({ syncId, leftOutScreenIds, singleRoleId }) {
     const running = runningShowChoices();
     const installed = await installLibreShowService(syncId);
+    const shown = shownService();
+    const update = shown?.projectId === installed.projectId;
+    if (update && shown.revisionId === installed.revisionId) return { ready: true, update, unchanged: true };
     const services = getPrepareServices();
     const selected = await services.serviceProjectStore.read(installed.projectId);
     if (selected.revisionId !== installed.revisionId) failMainOperation('PROJECT_CONFLICT', 'This service changed while it was getting ready. Try again.');
@@ -8177,6 +8191,11 @@ const serviceSwitch = new ServiceSwitch({
       });
     } catch (error) {
       if (!['TEXT_OVERFLOW', 'TEXT_RENDER_FAILED', 'UNSUPPORTED_PRESET'].includes(error?.code)) throw error;
+      // Never a reason to end the service that is on: the slide can be changed, and the TVs updated then.
+      if (update) {
+        const slide = /^Slide \d+ \(.*?\)(?= on )/.exec(error.message)?.[0] || 'One of the changed slides';
+        failMainOperation('UPDATE_SLIDE_UNDRAWN', `${slide} ${error.code === 'TEXT_OVERFLOW' ? 'has more text than fits' : 'can’t be drawn on the TVs'}. Change it in Edit, then update the TVs.`);
+      }
       failMainOperation('SWITCH_NEEDS_PICTURES', `“${title}” has a slide libre.show can’t draw itself (${error.message}). The slides can be made into pictures, but only after the service on the TVs ends.`);
     }
     const presentations = Object.fromEntries(enabledPresentationRoleIds()
@@ -8188,7 +8207,7 @@ const serviceSwitch = new ServiceSwitch({
       singleRoleId: singleRoleId || running.singleRoleId,
       testOutput: running.testOutput
     }, presentations);
-    if (!plan.ready) return { ready: false, plan, title };
+    if (!plan.ready) return { ready: false, update, plan, title };
     Object.assign(plan.request, { expectedProjectId: installed.projectId, expectedRevisionId: installed.revisionId });
     const launchPlan = resolveLaunchPlan({
       presentations,
@@ -8196,7 +8215,7 @@ const serviceSwitch = new ServiceSwitch({
       decisions: plan.request.decisions,
       preferredTimelineRoleId: plan.request.preferredTimelineRoleId
     });
-    return { ready: true, plan, title, published, presentations, launchPlan };
+    return { ready: true, update, plan, title, published, presentations, launchPlan };
   },
 
   // A slide or a Bible passage on its way to the TVs lands first.
@@ -8211,12 +8230,15 @@ const serviceSwitch = new ServiceSwitch({
   activate: next => activateCurrentPreparedService(getPrepareServices(), next.published),
   deactivate: receipt => rollbackCurrentPreparedServiceActivation(getPrepareServices(), receipt),
 
+  isPlayingVideo: () => activeVideoPlayback?.index === appState.currentSlide && ['playing', 'paused'].includes(activeVideoPlayback.state),
+
+  // Hidden windows are drawn again when they are shown, so an update can wait in them.
   canReuseScreens: next => activeShowControlMode === 'full' && !activePreviewOnly && !outputRecovery
-    && outputsShouldBeVisible && ['live', 'cleared'].includes(outputLifecyclePhase)
+    && (outputsShouldBeVisible ? ['live', 'cleared'].includes(outputLifecyclePhase) : next.update && outputLifecyclePhase === 'locally-stopped')
     && currentLiveCueTransitionOutputs().accepted === true
     && sameScreens(appState.activeLaunchPlan, next.launchPlan),
 
-  // From here to showFirstSlide nothing is awaited, so no other slide change can come in between.
+  // From here to showSlide nothing is awaited, so no other slide change can come in between.
   swap(next, receipt) {
     const before = {
       presentations: appState.presentations,
@@ -8226,13 +8248,25 @@ const serviceSwitch = new ServiceSwitch({
       cleared: appState.isCleared,
       restore: currentPreparedServiceRestore
     };
-    putServiceOnOpenScreens(next.presentations, next.launchPlan, 0);
+    const slide = next.update
+      ? placeAfterEdit(installedServiceHandoff()?.cueIds || [], appState.currentSlide, next.published.serviceHandoff.cueIds)
+      : 0;
+    putServiceOnOpenScreens(next.presentations, next.launchPlan, slide);
     currentPreparedServicePointer = receipt.pointer;
     setCurrentPreparedServiceRestore('restored', receipt.pointer);
     return before;
   },
 
-  showFirstSlide: () => goToSlideConfirmed(0, { forceRefresh: true, skipBackstage: true, callerRecovers: true }),
+  async showSlide(next) {
+    // Blank, hidden, or under a Bible passage: the slide is drawn when it comes back, so it only has
+    // to be the right one by then.
+    if (next.update && (activeBibleOverlay || outputLifecyclePhase !== 'live')) {
+      if (activeBibleOverlay) activeBibleOverlay.returnState.currentSlide = appState.currentSlide;
+      publishShowState('service-updated');
+      return { accepted: true };
+    }
+    return goToSlideConfirmed(appState.currentSlide, { forceRefresh: true, skipBackstage: true, callerRecovers: true });
+  },
   wasInterrupted: liveCueNavigationWasPreempted,
 
   async restore(before, receipt, failure) {

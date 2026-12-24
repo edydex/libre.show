@@ -23,6 +23,11 @@ export const CANVAS = { width: 1920, height: 1080 }
 /** A service's slides, in show order, from the document the church server keeps. */
 export function deckFromDocument(core, serviceDocument) {
   const { project } = core.parseHeritageServiceDocumentSource(serviceDocument.documentSource, { requireCanonical: false })
+  return deckFromProject(core, project, serviceDocument)
+}
+
+/** The same, from the service itself (`syncId` and `revision` as the church server knows it). */
+export function deckFromProject(core, project, { syncId, revision }) {
   // A new service has no slides yet; it still opens.
   const compiled = core.compileServiceProject(project, { allowEmpty: true })
   const groups = groupsOf(project)
@@ -33,7 +38,7 @@ export function deckFromDocument(core, serviceDocument) {
   // The audience screens; the stage-facing screen (for singers and the speaker) is the media one.
   const screens = project.channelIds.filter(id => id !== 'media')
   const stage = project.channelIds.includes('media') ? 'media' : null
-  return { syncId: serviceDocument.syncId, revision: serviceDocument.revision, title: project.title || 'Service', date: project.serviceDate || '', project, slides, screens, stage }
+  return { syncId, revision, title: project.title || 'Service', date: project.serviceDate || '', project, slides, screens, stage }
 }
 
 /** One slide drawn for one screen, as SyncShow's projector would. */

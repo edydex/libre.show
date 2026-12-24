@@ -12,12 +12,15 @@ import { sectionsOf, slideLabel, slidePart } from './parts.js'
 import { armed, clock, forward, isOver, pause, play, positionOf, seek, toStart } from './video.js'
 import { isDesktop } from '../lib/host.js'
 import { useDesktopScreens } from './desktop/useDesktopScreens.js'
+import { useShownDeck } from './desktop/useShownDeck.js'
 import { desktop } from './desktop/desktop.js'
+import { findPlace, placeOf } from './place.js'
 import Symbol from '../components/Symbol.jsx'
 
 // In the desktop app the TVs are the desktop's own windows (see desktop/useDesktopScreens.js).
 const ScreensSheet = lazy(() => import('./desktop/ScreensSheet.jsx'))
 const SwitchTile = lazy(() => import('./desktop/SwitchTile.jsx'))
+const ChangedNotice = lazy(() => import('./desktop/ChangedNotice.jsx'))
 const BiblePanel = lazy(() => import('./desktop/BiblePanel.jsx'))
 
 const TOOL_LABELS = { highlight: 'Highlight', underline: 'Underline', circle: 'Circle', pen: 'Pen', eraser: 'Eraser' }
@@ -51,13 +54,16 @@ const store = key => ({
   write: value => { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* storage full or off */ } },
 })
 
+/** The screen being looked at, when this copy of the service has it, else its first. */
+const screenIn = (deck, current) => deck.screens.includes(current) || current === deck.stage ? current : deck.screens[0] || 'english'
+
 /** Present one service: move through it, blank the screen, and mark words on the slide. */
 export default function ShowControlPage() {
   const { syncId } = useParams()
   const [show, setShow] = useState(null)
   const [error, setError] = useState('')
   const saved = useMemo(() => ({ at: store(`libre-show:at:${syncId}`) }), [syncId])
-  const [index, setIndex] = useState(() => saved.at.read(0))
+  const [index, setIndex] = useState(0)
   const [blank, setBlank] = useState(false)
   const [screen, setScreen] = useState('english')
   // Marks last as long as the presentation: a reload starts with clean slides.
@@ -88,11 +94,11 @@ export default function ShowControlPage() {
     loadDeck(syncId).then(({ core, renderer, deck }) => {
       if (!alive) return
       setShow({ core, renderer, deck })
-      setScreen(current => deck.screens.includes(current) || current === deck.stage ? current : deck.screens[0] || 'english')
-      setIndex(current => Math.min(current, Math.max(0, deck.slides.length - 1)))
+      setScreen(current => screenIn(deck, current))
+      setIndex(findPlace(deck.slides, saved.at.read(0)))
     }, reason => alive && setError(failureText(reason)))
     return () => { alive = false }
-  }, [syncId])
+  }, [syncId, saved])
 
   useEffect(() => {
     const link = openLive(syncId, { onStatus: setLink })
@@ -104,8 +110,16 @@ export default function ShowControlPage() {
     return () => link.close()
   }, [syncId])
 
-  const deck = show?.deck
-  const screens = useDesktopScreens(isDesktop ? syncId : null, deck)
+  const newest = show?.deck
+  const screens = useDesktopScreens(isDesktop ? syncId : null, newest)
+  // What the page lists and moves through: the TVs' own copy while they run it, else the newest.
+  const { deck, ready, changed } = useShownDeck(show, screens.revisionId, () => loadDeck(syncId).then(setShow))
+  const [listed, setListed] = useState(null)
+  if (deck && deck !== listed) {
+    // Another copy of the service: the same slide has another number in it.
+    setListed(deck)
+    if (listed?.syncId === deck.syncId) { setIndex(screens.index ?? findPlace(deck.slides, placeOf(listed.slides, index))); setScreen(screenIn(deck, screen)) }
+  }
   // The desktop's TVs run this service: they decide which slide is on, and the page follows them.
   const onTvs = screens.phase !== 'off'
   const shownBlank = onTvs ? screens.blank : blank
@@ -116,7 +130,7 @@ export default function ShowControlPage() {
   const tvsLabel = onTvs ? (screens.blank ? 'Blank on the TVs' : 'On the TVs') : screens.busy || (other ? 'Switch to this service' : 'Start the screens')
   // Marks and the video bar act on this page's own drawing; the desktop's TVs don't show them yet.
   const canMark = !onTvs
-  useEffect(() => { if (screens.index !== null) { setIndex(screens.index); setDraft(null) } }, [screens.index])
+  useEffect(() => { if (screens.index !== null && ready) { setIndex(screens.index); setDraft(null) } }, [screens.index, ready])
   useEffect(() => { if (onTvs) setTool(null) }, [onTvs])
   const slide = deck?.slides[index]
   const keyFor = (cueId, which) => `${cueId}|${which}`
@@ -124,16 +138,19 @@ export default function ShowControlPage() {
   // Each time a video slide comes on screen, its video waits on its first frame, as in the desktop app.
   const playback = useMemo(() => slide?.kind === 'video' ? (video?.cueId === slide.id ? video : armed(slide.id)) : null, [slide, video])
   useEffect(() => { setVideo(null); setLength(NaN) }, [slide?.id])
-  useEffect(() => { if (show) void fetchVideosAhead(show.deck).catch(() => {}) }, [show])
+  useEffect(() => { if (deck) void fetchVideosAhead(deck).catch(() => {}) }, [deck])
 
   // Everything a screen needs, sent whenever anything changes.
   useEffect(() => {
-    if (!deck || !slide) return
+    if (!deck || !slide || !ready) return
+    saved.at.write(placeOf(deck.slides, index))
+    // Screens that follow over the network can only open the newest copy, so they get the place in that one.
+    const at = deck === newest ? index : findPlace(newest.slides, placeOf(deck.slides, index))
+    if (!newest.slides[at]) return
     const current = Object.fromEntries([...deck.screens, ...(deck.stage ? [deck.stage] : [])].map(which => [which, marks[keyFor(slide.id, which)] ?? []]))
-    live.current?.publish({ revision: deck.revision, index, cueId: slide.id, blank, marks: current,
+    live.current?.publish({ revision: newest.revision, index: at, cueId: newest.slides[at].id, blank, marks: current,
       draft: draft ? { screen, mark: draft } : null, video: video?.cueId === slide.id ? video : null })
-    saved.at.write(index)
-  }, [deck, slide, index, blank, marks, draft, screen, saved, video])
+  }, [deck, newest, ready, slide, index, blank, marks, draft, screen, saved, video])
 
   // Marks kept on this device by an earlier version are dropped.
   useEffect(() => { try { localStorage.removeItem(`libre-show:marks:${syncId}`) } catch { /* storage off */ } }, [syncId])
@@ -185,7 +202,7 @@ export default function ShowControlPage() {
       // On the TVs, Escape blanks every screen at once (as it always has in the desktop app).
       else if (event.key === 'Escape' && onTvs && !tool) screens.clear()
       else if (event.key === 'Escape') setTool(null)
-      else if (onTvs && (event.key === 'Home' || event.key === 'End')) { event.preventDefault(); screens.goTo(event.key === 'Home' ? 0 : deck.slides.length - 1) }
+      else if (onTvs && (event.key === 'Home' || event.key === 'End')) { event.preventDefault(); if (ready) screens.goTo(event.key === 'Home' ? 0 : deck.slides.length - 1) }
       else if ((event.ctrlKey || event.metaKey) && event.key === 'z') { event.preventDefault(); undo() }
       else if (/^[1-5]$/.test(event.key) && canMark) setTool(current => { const next = Object.keys(TOOL_LABELS)[Number(event.key) - 1]; return current === next ? null : next })
     }
@@ -260,7 +277,7 @@ export default function ShowControlPage() {
 
   const onView = useCallback(value => { view.current = value }, [])
   const onVideo = useCallback(({ duration }) => { if (duration > 0) setLength(duration) }, [])
-  const sections = useMemo(() => show ? sectionsOf(show.deck, screen) : [], [show, screen])
+  const sections = useMemo(() => deck ? sectionsOf(deck, screen) : [], [deck, screen])
 
   if (error) return <div className="show show--message"><Link to={SHOW_HOME}>← Services</Link><p className="error" role="alert">{error}</p></div>
   if (!show || !slide) return <div className="show show--message"><Link to={SHOW_HOME}>← Services</Link><p className="muted">Loading the service…</p></div>
@@ -274,7 +291,15 @@ export default function ShowControlPage() {
   const status = count > 0 ? `Presenting on ${count}` : 'Present'
   // Beside what is on screen: the stage-facing screen (or, when that is the one shown, the first audience screen).
   const second = deck.stage ? (screen === deck.stage ? deck.screens[0] : deck.stage) : null
-  const pick = value => { setDraft(null); if (onTvs) screens.goTo(value); else setIndex(value) }
+  const pick = value => { setDraft(null); if (!onTvs) setIndex(value); else if (ready) screens.goTo(value) }
+  // Other screens than the ones open (a TV changed, a language was added) need the screens started again.
+  const startAgain = async () => {
+    const place = placeOf(deck.slides, index)
+    if (!await screens.end()) return
+    if (!await screens.start()) { setPanel('tvs'); return }
+    const at = findPlace((await loadDeck(syncId)).deck.slides, place)
+    if (at > 0) await screens.goTo(at)
+  }
   // On a large screen marking opens the slide in the middle, the parts and controls still beside it;
   // on a smaller one the slide, the tools and the way back are all there is while marking.
   const marking = roomy && Boolean(tool)
@@ -374,7 +399,8 @@ export default function ShowControlPage() {
         </div>
         {wide && canMark && tools}
         {onTvs && playback && <p className="muted show-run__tv-video">Video: Right or Space plays it; then Space pauses or resumes, and Right goes on.</p>}
-        {screens.error && panel !== 'tvs' && !asksToSwitch && <p className="error" role="alert">{screens.error} <button type="button" className="button" onClick={screens.dismissError}>OK</button></p>}
+        {changed && <Suspense fallback={null}><ChangedNotice screens={screens} onStartAgain={startAgain} /></Suspense>}
+        {screens.error && panel !== 'tvs' && !asksToSwitch && !(changed && screens.needsEnd) && <p className="error" role="alert">{screens.error} <button type="button" className="button" onClick={screens.dismissError}>OK</button></p>}
         {bibleLive && panel !== 'bible' && <div className="show-bible__live" role="status">
           <span><strong>{screens.bible?.reference || 'A Bible passage'}</strong> is on the TVs over the slides.</span>
           <button type="button" className="button button--primary" onClick={() => desktop.hideBiblePassage().catch(() => {})}>Back to the slides</button>
