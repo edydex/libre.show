@@ -13,7 +13,8 @@ export const desktopMessage = reason => String(reason?.message || reason || 'Tha
 
 /**
  * The desktop's screens for one service: { phase, index, outputs, busy, error, plan, ... }.
- * `phase` is 'off' (nothing on the TVs), or the desktop's: 'live', 'cleared' (blank), 'hidden',
+ * `revisionId` names the copy of this service the TVs run (an edit since then is not on them until
+ * `update`). `phase` is 'off' (nothing on the TVs), or the desktop's: 'live', 'cleared' (blank), 'hidden',
  * 'interrupted'. `index` is the slide on the TVs while they run, else null. `otherService` is
  * { title } when the TVs show something else; `switchTo` puts this service there instead.
  */
@@ -93,13 +94,13 @@ export function useDesktopScreens(syncId, deck, { powerPoint = false } = {}) {
   }, [enabled, prepare, check, take])
 
   /** Puts this service on the TVs instead of the one there now. False: it stayed (see plan and error). */
-  const switchTo = useCallback(async (options = {}) => {
-    setError(''); setNeedsEnd(false); setBusy('Getting this service ready…')
+  const switchTo = useCallback(async (options = {}, message = 'Getting this service ready…') => {
+    setError(''); setNeedsEnd(false); setBusy(message)
     try {
       const result = await desktopHost.showSwitch({ ...options, syncId })
       if (result.showState) take(result.showState)
       setPlan(result.plan || null)
-      if (result.error) { setError(result.error); setNeedsEnd(result.code === 'SWITCH_NEEDS_PICTURES') }
+      if (result.error) { setError(result.error); setNeedsEnd(['SWITCH_NEEDS_PICTURES', 'UPDATE_NEEDS_START'].includes(result.code)) }
       return result.switched
     } catch (reason) {
       setError(desktopMessage(reason))
@@ -123,6 +124,7 @@ export function useDesktopScreens(syncId, deck, { powerPoint = false } = {}) {
     otherService: other,
     blank: running && phase === 'cleared',
     index,
+    revisionId: running ? state?.service?.revisionId || null : null,
     outputs: running ? state?.outputs || [] : [],
     bible: running ? state?.bible || null : null,
     operator: state?.operator || null,
@@ -133,6 +135,8 @@ export function useDesktopScreens(syncId, deck, { powerPoint = false } = {}) {
     check,
     start,
     switchTo,
+    // This service again, in its newest version, on the slide the TVs are on.
+    update: () => switchTo({}, 'Getting the changes ready…'),
     goTo: target => act(() => desktop.navigateToSlide(target)),
     next: (input = 'right') => act(() => desktop.nextSlide(input)),
     previous: () => act(() => desktop.prevSlide()),

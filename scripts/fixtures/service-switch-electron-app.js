@@ -21,6 +21,7 @@ app.once('ready', () => {
 // Nothing appears on this computer's own monitors; `asked` is what a TV would show.
 const shown = new WeakMap();
 const tvLog = [];
+const drawn = new Map(); // window id → the slide it was last sent
 const { hide, isVisible } = BrowserWindow.prototype;
 BrowserWindow.prototype.show = function show() { shown.set(this, true); };
 BrowserWindow.prototype.showInactive = function showInactive() { shown.set(this, true); tvLog.push(`show ${this.id}`); };
@@ -34,6 +35,7 @@ app.on('browser-window-created', (_event, win) => {
   win.on('closed', () => tvLog.push(`closed ${id}`));
   win.webContents.send = (channel, data, ...rest) => {
     if (channel === 'display:clear') tvLog.push(`clear ${id}`);
+    if (channel === 'native-cue:goto') drawn.set(id, JSON.stringify(data?.scene || {}));
     if (channel === 'native-cue:goto' && broken?.id === id && JSON.stringify(data?.scene || {}).includes(broken.words)) return send(channel, { ...data, scene: { broken: true } }, ...rest);
     return send(channel, data, ...rest);
   };
@@ -52,6 +54,31 @@ async function until(look, label, ms = 45_000) {
   }
   throw new Error(`Timed out: ${label} (${last?.message || JSON.stringify(last)})`);
 }
+/** Saves a service the way the editor does, with `edit` done to its slides. */
+async function saveEdited(page, syncId, edit) {
+  const core = require('../../packages/service-core');
+  const address = `/api/community/service-documents/${syncId}`;
+  const { serviceDocument: saved } = await page(`return (await fetch(${JSON.stringify(address)})).json()`);
+  const project = structuredClone(core.parseHeritageServiceDocumentSource(saved.documentSource, { requireCanonical: false }).project);
+  edit(project);
+  project.revision += 1;
+  project.updatedAt = new Date().toISOString();
+  const body = JSON.stringify({ schemaVersion: 1, requestId: `edit-${project.revision}`, syncId, baseSyncVersion: saved.syncVersion, baseRevision: saved.revision,
+    documentSource: core.serializeHeritageServiceDocument(core.createHeritageServiceDocument(project)), status: 'planning', saveKind: 'manual' });
+  const status = await page(`return (await fetch(${JSON.stringify(address)}, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: ${JSON.stringify(body)} })).status`);
+  assert.equal(status, 200, 'the edit is saved');
+}
+/** A slide like the first one, with other words, put at this place. */
+const addSlide = (words, at) => project => {
+  const like = project.items[project.rootItemIds[0]], id = `sermon-${words.toLowerCase().replace(/ /g, '-')}`;
+  project.items[id] = { ...structuredClone(like), id, title: words, textByChannel: { ...like.textByChannel, english: words } };
+  project.rootItemIds.splice(at, 0, id);
+};
+const takeOut = words => project => {
+  const id = project.rootItemIds.find(item => project.items[item].title === words);
+  project.rootItemIds = project.rootItemIds.filter(item => item !== id);
+  delete project.items[id];
+};
 const tvs = () => BrowserWindow.getAllWindows().filter(win => /display\.html|singer\.html/.test(win.webContents.getURL()) && !win.isDestroyed());
 const ids = () => tvs().map(win => win.id).sort((a, b) => a - b);
 
@@ -111,6 +138,54 @@ async function run() {
   assert.equal(missing.switched, false);
   await on('Evening', 2);
   console.log('PASS: a service that cannot be shown or loaded leaves the old one on');
+
+  // The service on the TVs is edited: they, and the copy the page lists, stay as they are until asked.
+  const update = () => page(`return window.libreShowHost.showSwitch({ syncId: ${JSON.stringify(EVENING)} })`);
+  const running = async () => (await page('return window.libreShowHost.showRunning()')).project.rootItemIds.length;
+  // The slide's number, and its words as they went to the TVs (the stage screen may have the next slide's too).
+  const words = async () => {
+    const found = [...drawn.values()].map(scene => [...new Set(scene.match(/(?:Morning|Evening|Added) \w+(?: \w+)?/g) || [])]).filter(all => all.length === 1);
+    return `${(await state()).currentCue.index} ${[...new Set(found.flat())].join(' / ')}`;
+  };
+  await page('return window.api.navigateToSlide(1)');
+  await on('Evening', 1);
+  tvLog.length = 0;
+  await saveEdited(page, EVENING, addSlide('Added first', 0));
+  assert.deepEqual([await words(), await running()], ['1 Evening two', 3]);
+  const updated = await update();
+  assert.deepEqual([updated.switched, updated.updated], [true, true], updated.error);
+  await on('Evening', 2);
+  assert.deepEqual([await words(), await running()], ['2 Evening two', 4], 'the same slide, under its new number');
+  assert.equal((await state()).outputSessionId, first.outputSessionId);
+  await saveEdited(page, EVENING, takeOut('Evening two'));
+  await update();
+  await on('Evening', 1);
+  assert.equal(await words(), '1 Evening one', 'the slide on the TVs was taken out: the one before it');
+  assert.deepEqual([ids(), tvLog], [windows, []]);
+  console.log('PASS: an edited service is updated in place, on the same slide');
+
+  // Blank and hidden screens stay so, and come back on the right slide.
+  await page('return window.api.clearDisplays()');
+  await on('Evening', 1, 'cleared');
+  await saveEdited(page, EVENING, addSlide('Added while blank', 0));
+  tvLog.length = 0;
+  await update();
+  await on('Evening', 2, 'cleared');
+  assert.deepEqual(tvLog, []);
+  await page('return window.api.showDisplays()');
+  await on('Evening', 2);
+  assert.equal(await words(), '2 Evening one');
+  await page('return window.api.stopPresentation()');
+  await on('Evening', 2, 'hidden');
+  await saveEdited(page, EVENING, addSlide('Added while hidden', 0));
+  tvLog.length = 0;
+  await update();
+  await on('Evening', 3, 'hidden');
+  assert.deepEqual(tvLog, []);
+  await page('return window.api.showDisplays()');
+  await on('Evening', 3);
+  assert.deepEqual([await words(), ids()], ['3 Evening one', windows]);
+  console.log('PASS: an update leaves blank screens blank and hidden ones hidden');
 
   // Hidden screens start again; the old windows go only after the new ones are up.
   await page('return window.api.stopPresentation()');

@@ -12,6 +12,9 @@
 //  - otherwise the screens start again for the new service, with the old picture left on the TVs
 //    until the new one is ready behind it.
 //
+// The service on the TVs can also be switched to itself, after it was edited: an update. It stays on
+// the same slide, in the open windows, and a blank or hidden screen stays blank or hidden.
+//
 // main.js gives the engine's own steps (see serviceSwitchEngine there); this file only orders them.
 
 class ServiceSwitchError extends Error {
@@ -37,8 +40,9 @@ class ServiceSwitch {
 
   /**
    * @param {object} request which service (`syncId`) and, when asked, the screens to leave out
-   * @returns {Promise<{switched: boolean, sameScreens?: boolean, plan?: object}>} `switched: false`
-   *   with the plan when a screen of the new service has no TV: nothing changed on the TVs.
+   * @returns {Promise<{switched: boolean, sameScreens?: boolean, updated?: boolean, plan?: object}>}
+   *   `switched: false` with the plan when a screen of the new service has no TV: nothing changed on
+   *   the TVs. `updated` when it was the service already there, in its newest version.
    */
   async switchTo(request) {
     if (this.running) fail('SWITCH_BUSY', 'Another service is already being switched to. Wait for it to finish.');
@@ -57,17 +61,21 @@ class ServiceSwitch {
     if (!old) fail('NO_ACTIVE_SHOW', 'Nothing is on the TVs. Start the screens to show this service.');
 
     const next = await engine.prepare(request);
-    if (!next.ready) return { switched: false, plan: next.plan };
+    // An edit that changed nothing, or was already taken: the TVs have the newest version.
+    if (next.unchanged) return { switched: true, sameScreens: true, updated: true };
+    if (!next.ready && !next.update) return { switched: false, plan: next.plan };
 
     // Preparing takes a few seconds, and the old service may be moved on, blanked or ended meanwhile.
     await engine.settle();
     this._requireStillOn(old);
+    this._requireUpdatable(next);
     engine.authorize();
 
     // Remembered across a restart of the app, and undone if the old service has to come back.
     const receipt = await engine.activate(next);
     try {
       this._requireStillOn(old);
+      this._requireUpdatable(next);
     } catch (error) {
       await engine.deactivate(receipt);
       throw error;
@@ -82,19 +90,28 @@ class ServiceSwitch {
     fail('SWITCH_SHOW_CHANGED', `${quoted(old, 'The other service')} was ended or started again while this one was getting ready. Try again.`);
   }
 
+  /** An update never starts the screens again by itself: that would leave the slide they are on. */
+  _requireUpdatable(next) {
+    if (!next.update) return;
+    if (this.engine.isPlayingVideo()) fail('UPDATE_VIDEO_PLAYING', 'A video is on the TVs. Go to another slide first, then update the TVs.');
+    if (next.ready && this.engine.canReuseScreens(next)) return;
+    fail('UPDATE_NEEDS_START', 'These changes need the screens to start again.');
+  }
+
   async _sameScreens(old, next, receipt) {
     const { engine } = this;
     const before = engine.swap(next, receipt);
     let shown;
     try {
-      shown = await engine.showFirstSlide();
+      shown = await engine.showSlide(next);
     } catch (error) {
       shown = { accepted: false, code: error?.code || 'SWITCH_FAILED', message: error?.message };
     }
     // Blanked or ended by hand in that same moment: that wins, and the new service is the one loaded.
-    if (shown.accepted === true || engine.wasInterrupted(shown)) return { switched: true, sameScreens: true };
+    if (shown.accepted === true || engine.wasInterrupted(shown)) return { switched: true, sameScreens: true, ...(next.update ? { updated: true } : {}) };
 
     await engine.restore(before, receipt, shown);
+    if (next.update) fail('SWITCH_SLIDE_FAILED', 'The changes could not be shown, so the earlier version is still on the TVs.', { cause: shown.code || null, message: shown.message || '' });
     fail('SWITCH_SLIDE_FAILED', `${quoted(next, 'The new service')} could not be shown, so ${quoted(old, 'the other service')} is back on the TVs.`, { cause: shown.code || null, message: shown.message || '' });
   }
 
@@ -133,4 +150,16 @@ function sameScreens(oldPlan, nextPlan) {
   });
 }
 
-module.exports = { ServiceSwitch, ServiceSwitchError, sameScreens };
+/**
+ * Where a slide is in an edited copy of its service: the same slide wherever it moved to, or, when
+ * it was taken out, the nearest one before it that is still there (people have already seen that one).
+ */
+function placeAfterEdit(oldCueIds, index, cueIds) {
+  const places = new Map(cueIds.map((id, at) => [id, at]));
+  for (let at = Math.min(index, oldCueIds.length - 1); at >= 0; at -= 1) {
+    if (places.has(oldCueIds[at])) return places.get(oldCueIds[at]);
+  }
+  return 0;
+}
+
+module.exports = { ServiceSwitch, ServiceSwitchError, sameScreens, placeAfterEdit };

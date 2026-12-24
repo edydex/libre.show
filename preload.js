@@ -1722,6 +1722,7 @@ if (globalThis.location?.protocol === 'libreshow:') {
       singleRoleId: request?.singleRoleId,
       decisions: request?.decisions
     }),
+    showRunning: () => ipcRenderer.invoke('libreShow:show:running'),
     showSwitch: (request = {}) => ipcRenderer.invoke('libreShow:show:switch', {
       syncId: String(request?.syncId || ''),
       leftOutScreenIds: Array.isArray(request?.leftOutScreenIds) ? request.leftOutScreenIds : null,
