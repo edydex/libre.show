@@ -94,8 +94,20 @@ function sanitizeOutput(output) {
     id: boundedText(output.id, 80),
     name: boundedText(output.name || output.id, 120),
     renderer: output.renderer === 'singer-current-next' ? 'singer-current-next' : 'slides',
+    // The service screen (language) it shows, so libre.show's window can send each TV its own Bible text.
+    ...(typeof output.screen === 'string' && output.screen ? { screen: boundedText(output.screen, 80) } : {}),
     status: OUTPUT_STATUSES.has(output.status) ? output.status : 'unavailable',
     visible: output.visible === true
+  };
+}
+
+/** Which service is on the outputs. For the window on this computer; paired phones never get it. */
+function sanitizeService(service) {
+  if (!isRecord(service) || typeof service.projectId !== 'string' || !service.projectId) return null;
+  return {
+    projectId: boundedText(service.projectId, 160),
+    revisionId: boundedText(service.revisionId, 128),
+    title: boundedText(service.title, 200)
   };
 }
 
@@ -270,6 +282,9 @@ class RemoteCommandAdapter {
       revision: this.stateRevision,
       outputSessionId: hasSession ? this.publicSessionId : null,
       phase,
+      service: hasSession ? sanitizeService(raw.service) : null,
+      starting: hasSession && raw.starting === true,
+      catalogId: hasSession ? boundedText(raw.catalogId, 80) : '',
       recovery: hasSession && ['waiting','reconnecting','failed'].includes(raw.recovery?.phase)
         ? {phase:raw.recovery.phase,reason:boundedText(raw.recovery.reason,80),attempt:Number(raw.recovery.attempt) || 0} : null,
       profileName: hasSession ? boundedText(raw.profileName, 120) : '',

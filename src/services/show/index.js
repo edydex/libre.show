@@ -12,5 +12,6 @@ module.exports = {
   ...require('./LiveCueTransitionCoordinator'),
   ...require('./OutputHealthTracker'),
   ...require('./RemoteCommandAdapter'),
+  ...require('./ServiceSwitch'),
   ...require('./VolunteerShowPolicy')
 };
