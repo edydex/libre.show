@@ -4,7 +4,7 @@ import { useProfile } from '../lib/profile.js'
 import { failureText } from '../lib/toast.js'
 import { borrowAssets } from './core.js'
 import { addPassage, addPreparedSermon, addSection, addSlide, addSong, changeTemplate, createSong, deckFor, insertTemplate, listPreparedSermons, listTemplates, moveToPlace,
-  passageChoices, passageName, removeTemplate, templateProject, templateVerses, withWeekVerse } from './editing.js'
+  passageChoices, passageName, passageProblem, removeTemplate, templateProject, templateVerses, withWeekVerse } from './editing.js'
 import MediaLibrary from './MediaLibrary.jsx'
 import RowMenu from './RowMenu.jsx'
 import SlideView from './SlideView.jsx'
@@ -210,7 +210,7 @@ function SongCreator({ busy, start, onBack, onSave }) {
 }
 
 /**
- * A Bible passage: typed as people write it ("John 3:16-18", "1 chr 3 7-10", "John 8:31-32,44"), or
+ * A Bible passage: typed as people write it ("John 3:16-18", "rom 11:33-12:2", "John 8:31-32,44"), or
  * chosen by book, chapter and verses. A reading gets a title (centered, or the pre-sermon look).
  */
 function PassagePicker({ core, busy, onAdd, sermon: inSermon = false, editions: preset = null, submit = '' }) {
@@ -229,31 +229,36 @@ function PassagePicker({ core, busy, onAdd, sermon: inSermon = false, editions: 
       // otherwise each language starts with its default (Settings → Languages).
       const known = id => result.translations.some(edition => edition.id === id) ? id : ''
       setEnglish(value => value || known(preset?.english) || defaultTranslation(result, 'en')); setRussian(value => value || known(preset?.russian) || defaultTranslation(result, 'ru'))
-    }, () => setCatalog({ translations: [], books: [] }))
+    }, reason => setCatalog({ translations: [], books: [], problem: failureText(reason) }))
   }, [])
   const choices = useMemo(() => catalog ? passageChoices(core, catalog, typed) : [], [core, catalog, typed])
   if (!catalog) return <p className="muted">Loading the Bible list…</p>
+  if (!catalog.books.length) return <p className="muted" role="status">{catalog.problem || 'Bible passages come from your church’s server. Sign in, or use the libre.show desktop app, which has Bibles of its own.'}</p>
   const usable = choices.filter(choice => !choice.invalidReason)
   const book = catalog.books.find(entry => entry.id === manual?.bookId)
   // Chosen by hand: checked as typed (a half-typed number is left alone).
   const manualProblem = !manual ? '' : !(manual.chapter >= 1) || (book?.chapters && manual.chapter > book.chapters) ? `Choose a chapter from 1 to ${book?.chapters || 150}.`
-    : !(manual.startVerse >= 1) ? 'Choose the first verse.' : !(manual.endVerse >= manual.startVerse) ? 'The last verse comes before the first.' : ''
+    : !(manual.startVerse >= 1) ? 'Choose the first verse.' : book?.chapters && manual.endChapter > book.chapters ? `Choose a chapter from 1 to ${book.chapters}.`
+    : !(manual.endChapter >= manual.chapter) ? 'The last chapter comes before the first.' : !(manual.endVerse >= 1) ? 'Choose the last verse.'
+    : manual.endChapter === manual.chapter && manual.endVerse < manual.startVerse ? 'The last verse comes before the first.' : passageProblem(core, manual)
   // One meaning, or the book chosen from several: that passage. Book and verses chosen by hand win.
   const resolved = manual ? manualProblem ? null : manual : (usable.length === 1 && choices.length === 1 ? usable[0] : usable.find(choice => choice.book === picked)) || null
-  const status = manual ? manualProblem || passageName(manual) : resolved ? passageName(resolved) : !typed.trim() ? 'For example John 3:16-18, 1 chr 3 7-10 or John 8:31-32,44.'
+  const status = manual ? manualProblem || passageName(manual) : resolved ? passageName(resolved) : !typed.trim() ? 'For example John 3:16-18, rom 11:33-12:2 or John 8:31-32,44.'
     : choices.length > 1 ? 'Which book did you mean?' : choices[0]?.invalidReason || 'Type a book, chapter and verses, for example John 3:16.'
   const problem = manual ? Boolean(manualProblem) : !resolved && typed.trim() && choices.length <= 1
   const editions = language => editionsOf(catalog, language)
   const setManualPart = change => setManual(value => {
     const next = { ...value, ...change, verseNumbers: undefined }
     next.book = catalog.books.find(entry => entry.id === next.bookId)?.name || ''
-    // A later first verse moves the last one along; the last verse itself is never changed while typed.
-    if (change.startVerse !== undefined && !(next.endVerse >= next.startVerse)) next.endVerse = next.startVerse
+    // A passage in one chapter stays in one when that chapter changes, and a later first chapter or
+    // verse moves the last one along; the last ones themselves are never changed while typed.
+    if (change.chapter !== undefined && (value.endChapter === value.chapter || !(next.endChapter >= next.chapter))) next.endChapter = next.chapter
+    if (change.startVerse !== undefined && next.endChapter === next.chapter && !(next.endVerse >= next.startVerse)) next.endVerse = next.startVerse
     return next
   })
   const openManual = open => {
     if (!open) { setManual(null); return }
-    const from = resolved || { bookId: catalog.books[0]?.id, book: catalog.books[0]?.name, chapter: 1, startVerse: 1, endVerse: 1 }
+    const from = resolved || { bookId: catalog.books[0]?.id, book: catalog.books[0]?.name, chapter: 1, startVerse: 1, endChapter: 1, endVerse: 1 }
     setManual({ ...from, verseNumbers: undefined })
   }
   return <form className="stack" onSubmit={event => { event.preventDefault(); if (resolved) onAdd({ passage: resolved, catalog, english, russian, sermon, readingTemplate }) }}>
@@ -273,6 +278,7 @@ function PassagePicker({ core, busy, onAdd, sermon: inSermon = false, editions: 
         }}>{catalog.books.map(entry => <option key={entry.id} value={entry.id}>{entry.name}</option>)}</select></label>
         <label className="field"><span>Chapter</span><input type="number" inputMode="numeric" min="1" max={book?.chapters || 200} value={manual.chapter || ''} onChange={event => setManualPart({ chapter: Number(event.target.value) })} /></label>
         <label className="field"><span>From verse</span><input type="number" inputMode="numeric" min="1" max="999" value={manual.startVerse || ''} onChange={event => setManualPart({ startVerse: Number(event.target.value) })} /></label>
+        <label className="field"><span>To chapter</span><input type="number" inputMode="numeric" min={manual.chapter || 1} max={book?.chapters || 200} value={manual.endChapter || ''} onChange={event => setManualPart({ endChapter: Number(event.target.value) })} /></label>
         <label className="field"><span>To verse</span><input type="number" inputMode="numeric" min="1" max="999" value={manual.endVerse || ''} onChange={event => setManualPart({ endVerse: Number(event.target.value) })} /></label>
       </div>}
     </details>

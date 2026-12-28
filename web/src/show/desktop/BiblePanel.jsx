@@ -39,7 +39,7 @@ export default function BiblePanel({ screens, autoFocus = false }) {
   }, [])
   useEffect(() => { if (found) showButton.current?.focus() }, [found])
 
-  const choices = useMemo(() => core && catalog ? passageChoices(core, catalog, typed) : [], [core, catalog, typed])
+  const choices = useMemo(() => core && catalog ? passageChoices(core, catalog, typed, { oneChapter: true }) : [], [core, catalog, typed])
   const usable = choices.filter(choice => !choice.invalidReason)
   const resolved = (usable.length === 1 && choices.length === 1 ? usable[0] : usable.find(choice => choice.book === picked)) || null
   const status = resolved ? passageName(resolved) : !typed.trim() ? 'For example John 3:16-18.'
