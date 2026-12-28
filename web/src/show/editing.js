@@ -419,32 +419,53 @@ export async function addSong(core, project, syncId, selectedId) {
   return { id: added.itemId, project: added.project, unaligned: added.unaligned }
 }
 
+/** A passage that ends in a later chapter than it starts. */
+const acrossChapters = choice => choice.endChapter > choice.chapter
+
+/** Why a passage can't be looked up (a verse the chapter doesn't have, too many verses), or nothing. */
+export const passageProblem = (core, choice) =>
+  core.passageChapters({ book: choice.book, startChapter: choice.chapter, startVerse: choice.startVerse, endChapter: choice.endChapter || choice.chapter, endVerse: choice.endVerse }).problem
+
 /**
- * What a typed passage could mean ("John 3:16-18", "1 chr 3 7-10", "John 8:31-32,44"), each with the
- * church's own book, or why it can't be used. More than one choice means the book was unclear.
+ * What a typed passage could mean ("John 3:16-18", "rom 11:33-12:2", "1 chr 3 7-10", "John 8:31-32,44"),
+ * each with the church's own book, or why it can't be used. More than one choice means the book was
+ * unclear. `oneChapter` is for the passage put over the slides, which is a single slide.
  */
-export function passageChoices(core, catalog, text) {
+export function passageChoices(core, catalog, text, { oneChapter = false } = {}) {
   if (!String(text || '').trim()) return []
   return core.passageSelectionChoices(text).map(choice => {
     const bookId = catalog.books.find(book => book.name === choice.book)?.id || ''
-    const invalidReason = choice.invalidReason || (choice.endChapter !== choice.startChapter ? 'Choose verses from one chapter. Add the next chapter as another passage.'
-      : !bookId ? `${choice.book} is not in this church’s Bible list.` : '')
-    return { book: choice.book, bookId, chapter: choice.startChapter, startVerse: choice.startVerse, endVerse: choice.endVerse, verseNumbers: choice.verseNumbers, invalidReason }
+    const found = { book: choice.book, bookId, chapter: choice.startChapter, startVerse: choice.startVerse, endChapter: choice.endChapter, endVerse: choice.endVerse, verseNumbers: choice.verseNumbers }
+    const invalidReason = choice.invalidReason || (!bookId ? `${choice.book} is not in this church’s Bible list.`
+      : oneChapter && acrossChapters(found) ? 'Show verses from one chapter at a time.' : passageProblem(core, found))
+    return { ...found, invalidReason }
   })
 }
 
-/** A passage as people write it: John 3:16–18, or John 8:31,32,44. */
+/** A passage as people write it: John 3:16–18, Romans 11:33–12:2, or John 8:31,32,44. */
 export const passageName = choice => `${choice.book} ${choice.chapter}:${choice.verseNumbers ? choice.verseNumbers.join(',')
-  : choice.endVerse === choice.startVerse ? choice.startVerse : `${choice.startVerse}–${choice.endVerse}`}`
+  : acrossChapters(choice) ? `${choice.startVerse}–${choice.endChapter}:${choice.endVerse}`
+    : choice.endVerse === choice.startVerse ? choice.startVerse : `${choice.startVerse}–${choice.endVerse}`}`
 
-/** The chosen verses in the chosen English and Russian editions: a reading (title, pages, blank) or verses in the sermon. */
+/**
+ * The chosen verses in the chosen English and Russian editions: a reading (title, pages, blank) or
+ * verses in the sermon. The church's Bible answers a chapter at a time, so a passage across chapters
+ * is looked up in parts (the rest of the first chapter, whole chapters, the start of the last); its
+ * slides run straight on from one chapter into the next.
+ */
 export async function addPassage(core, project, { passage, catalog, english, russian, sermon, readingTemplate = 'centered', selectedId }) {
-  const { bookId, chapter, startVerse, endVerse, verseNumbers } = passage
-  if (!bookId || !(chapter >= 1) || !(startVerse >= 1) || !(endVerse >= startVerse)) throw new Error('Choose a book, a chapter and the verses.')
-  const result = await churchApi('community/service-documents/library/bible-passage', { method: 'POST', body: {
-    schemaVersion: 1, bookId, chapter, startVerse, endVerse, ...(verseNumbers ? { verseNumbers } : {}), translations: { english, russian } } })
+  const { bookId, book, chapter, startVerse, endVerse, verseNumbers } = passage
+  if (!bookId || !(chapter >= 1) || !(startVerse >= 1) || !(endVerse >= 1) || !(acrossChapters(passage) || endVerse >= startVerse)) throw new Error('Choose a book, a chapter and the verses.')
+  const { chapters, problem } = core.passageChapters({ book, startChapter: chapter, startVerse, endChapter: passage.endChapter || chapter, endVerse })
+  if (problem) throw new Error(problem)
+  const found = []
+  for (const part of chapters) {
+    const result = await churchApi('community/service-documents/library/bible-passage', { method: 'POST', body: {
+      schemaVersion: 1, bookId, ...part, ...(verseNumbers ? { verseNumbers } : {}), translations: { english, russian } } })
+    found.push(result.passage)
+  }
   const name = id => catalog.translations.find(edition => edition.id === id)?.name || id
-  const added = core.addPassageToProject(project, result.passage, { selectedId, uuid, sermonPassage: sermon, readingTemplate,
+  const added = core.addPassageToProject(project, found, { selectedId, uuid, sermonPassage: sermon, readingTemplate,
     translationNames: { english: name(english), russian: name(russian) } })
   return { id: added.selectId, project: added.project }
 }
@@ -796,9 +817,15 @@ export function passageTranslation(core, project, itemId, screen) {
  */
 export async function withTranslation(core, project, itemId, screen, translationId, translationName) {
   const scope = core.scriptureTranslationScope(project, itemId)
-  const { passage } = await churchApi('community/service-documents/library/bible-passage', { method: 'POST', body: core.scriptureTranslationRequest(project, scope, translationId) })
+  const passages = {}
+  let sourceUrl = ''
+  for (const body of core.scriptureTranslationRequests(project, scope, translationId)) {
+    const { passage } = await churchApi('community/service-documents/library/bible-passage', { method: 'POST', body })
+    passages[body.chapter] = passage.passagesByChannel.english
+    sourceUrl ||= passage.sources?.english || ''
+  }
   return core.replaceScriptureTranslation(project, scope, { channel: screen === 'russian' ? 'russian' : 'english', translationId, translationName: translationName || translationId,
-    passage: passage.passagesByChannel.english, sourceUrl: passage.sources?.english || '' })
+    passages, sourceUrl })
 }
 
 /** A whole-screen picture: how it fills the screen, its description, or a new picture on every screen. */

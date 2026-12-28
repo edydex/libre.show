@@ -60,6 +60,7 @@ const outline = require(${from(heritage, 'src/components/plannerOutline.ts')})
 const sermonContext = require(${from(heritage, 'packages/service-core/node/services/project/SermonContext.js')})
 const typography = require(${from(heritage, 'packages/service-core/node/services/project/SlideTypography.js')})
 const plannerTypography = require(${from(heritage, 'src/components/plannerTypography.ts')})
+const passageChapters = require(${from(heritage, 'src/components/plannerPassageChapters.ts')})
 const reflow = require(${from(heritage, 'src/components/plannerScriptureReflow.ts')})
 const translations = require(${from(heritage, 'src/components/plannerScriptureTranslations.ts')})
 const songLanguages = require(${from(heritage, 'src/components/plannerSongLanguages.ts')})
@@ -112,7 +113,8 @@ module.exports = {
   typographyItemIds: plannerTypography.typographyItemIds,
   reflowScripture: reflow.reflowScripture,
   scriptureTranslationScope: translations.scriptureTranslationScope,
-  scriptureTranslationRequest: translations.scriptureTranslationRequest,
+  scriptureTranslationRequests: translations.scriptureTranslationRequests,
+  passageChapters: passageChapters.passageChapters,
   hasScriptureEdits: translations.hasScriptureEdits,
   replaceScriptureTranslation: translations.replaceScriptureTranslation,
   setSongAudienceLanguage: songLanguages.setSongAudienceLanguage,

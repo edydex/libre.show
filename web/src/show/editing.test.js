@@ -449,7 +449,12 @@ describe('adding more: section dividers, verses chosen by hand, videos, slides k
     const [list] = passageChoices(core, catalog, 'Joh 8:31-32,44')
     expect(passageName(list)).toBe('John 8:31,32,44')
     expect(passageChoices(core, catalog, 'Jo 1:1').map(choice => choice.book)).toEqual(['Joshua', 'Job', 'Joel', 'Jonah', 'John'])
-    expect(passageChoices(core, catalog, 'Jn 3:16-4:2')[0].invalidReason).toMatch(/one chapter/)
+    const [across] = passageChoices(core, catalog, 'Jn 3:35-4:2')
+    expect(across).toMatchObject({ bookId: 'JHN', chapter: 3, startVerse: 35, endChapter: 4, endVerse: 2, invalidReason: '' })
+    expect(passageName(across)).toBe('John 3:35–4:2')
+    expect(passageChoices(core, catalog, 'Jn 3:40-4:2')[0].invalidReason).toBe('John 3 has 36 verses.')
+    // Over the slides a passage is one slide, so it stays in one chapter.
+    expect(passageChoices(core, catalog, 'Jn 3:35-4:2', { oneChapter: true })[0].invalidReason).toMatch(/one chapter/)
     expect(passageChoices(core, catalog, 'Ruth 1:1')[0].invalidReason).toMatch(/not in this church/)
     expect(passageChoices(core, catalog, '  ')).toEqual([])
   })
