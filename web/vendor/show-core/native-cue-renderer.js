@@ -819,8 +819,18 @@ function normalizeBodyOutline(rows, body) {
         for (const [index, [start,end]] of [[0,scene.songLanguageBreak],[scene.songLanguageBreak+1,scene.body.length]].entries()) {
           const section = document.createElement('div');
           section.className = index ? 'native-song-secondary' : 'native-song-primary';
-          if (index) Object.assign(section.style,{marginTop:'.22em',lineHeight:`${(1 + style.lineSpacingPercent / 100) * .85}em`});
-          const sectionSpans = scene.bodySpans.filter(span => span.end > start && span.start < end).map(span => ({...span,start:Math.max(span.start,start)-start,end:Math.min(span.end,end)-start}));
+          let sectionSpans = scene.bodySpans.filter(span => span.end > start && span.start < end).map(span => ({...span,start:Math.max(span.start,start)-start,end:Math.min(span.end,end)-start}));
+          if (index) {
+            // The second language is smaller. Size its section, not only its words: a line is at least
+            // as tall as its section's own font, so smaller words in full-size lines took about 4px a
+            // line more than the slide was planned for, and a full slide no longer fitted.
+            const scale = sectionSpans[0]?.fontScale || 1;
+            const uniform = sectionSpans.every(span => (span.fontScale || 1) === scale)
+              && sectionSpans.reduce((length, span) => length + span.end - span.start, 0) === end - start;
+            const own = uniform ? scale : 1;
+            if (own !== 1) sectionSpans = sectionSpans.map(({fontScale: _scale, ...span}) => span);
+            Object.assign(section.style,{fontSize:`${own}em`,marginTop:`${.22 / own}em`,lineHeight:`${(1 + style.lineSpacingPercent / 100) * .85 / own}em`});
+          }
           appendStyledText(section, scene.body.slice(start,end), sectionSpans, false);
           body.appendChild(section);
         }
