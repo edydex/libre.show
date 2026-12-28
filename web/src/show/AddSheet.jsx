@@ -229,10 +229,11 @@ function PassagePicker({ core, busy, onAdd, sermon: inSermon = false, editions: 
       // otherwise each language starts with its default (Settings → Languages).
       const known = id => result.translations.some(edition => edition.id === id) ? id : ''
       setEnglish(value => value || known(preset?.english) || defaultTranslation(result, 'en')); setRussian(value => value || known(preset?.russian) || defaultTranslation(result, 'ru'))
-    }, () => setCatalog({ translations: [], books: [] }))
+    }, reason => setCatalog({ translations: [], books: [], problem: failureText(reason) }))
   }, [])
   const choices = useMemo(() => catalog ? passageChoices(core, catalog, typed) : [], [core, catalog, typed])
   if (!catalog) return <p className="muted">Loading the Bible list…</p>
+  if (!catalog.books.length) return <p className="muted" role="status">{catalog.problem || 'Bible passages come from your church’s server. Sign in, or use the libre.show desktop app, which has Bibles of its own.'}</p>
   const usable = choices.filter(choice => !choice.invalidReason)
   const book = catalog.books.find(entry => entry.id === manual?.bookId)
   // Chosen by hand: checked as typed (a half-typed number is left alone).
