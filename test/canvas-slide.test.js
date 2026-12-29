@@ -58,3 +58,18 @@ test('canvas image and highlighted text remain available from an offline Show pa
  assert(fs.existsSync(reopened.presentations.main.assetPaths[imported.asset.id]));
  assert.equal(reopened.presentations.singers.scenes[0].layout,'canvas');
 });
+test('a table is text boxes whose lines the renderer draws between them',()=>{
+ const browser=vm.createContext({});browser.window=browser;
+ for(const name of ['canvas-layout.js','native-cue-renderer.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../src/renderer',name),'utf8'),browser);
+ const {canvasTables,tableLines}=browser.SyncShowNativeCueRenderer;
+ const cell=(row,column,x,y,lines='all')=>({id:`table-ab12-${lines}-${row}-${column}`,type:'text',text:`${row}${column}`,frame:{x,y,width:.4-.025,height:.1-24/1080,rotation:0}});
+ const at=(value,room)=>value+room,room=[24/1920,12/1080];
+ // Saved in another order (a box brought forward), the places still say which row and column come first.
+ const objects=[cell('r2','c2',at(.5,room[0]),at(.2,room[1])),{id:'note',type:'text',text:'Beside it',frame:{x:.1,y:.8,width:.3,height:.1,rotation:0}},cell('r1','c1',at(.1,room[0]),at(.1,room[1])),cell('r1','c2',at(.5,room[0]),at(.1,room[1])),cell('r2','c1',at(.1,room[0]),at(.2,room[1]))];
+ const [table,...others]=canvasTables(objects),round=list=>Array.from(list,value=>Math.round(value*1000)/1000);
+ assert.equal(others.length,0);assert.deepEqual([Array.from(table.rows),Array.from(table.columns)],[['r1','r2'],['c1','c2']]);
+ assert.deepEqual(round(table.x),[.1,.5,.9]);assert.deepEqual(round(table.y),[.1,.2,.3]);
+ assert.equal(tableLines(table),'M 10 10 H 90 M 10 20 H 90 M 10 30 H 90 M 10 10 V 30 M 50 10 V 30 M 90 10 V 30');
+ assert.equal(tableLines({...table,lines:'inside'}),'M 10 20 H 90 M 50 10 V 30');assert.equal(tableLines({...table,lines:'none'}),'');
+ assert.equal(canvasTables([objects[1]]).length,0);
+});

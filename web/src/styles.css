@@ -672,6 +672,15 @@ rect.show-draw { transform-box: fill-box; transform-origin: left center; animati
 .show-canvas__object { position: absolute; transform-origin: center; cursor: grab; outline: 1px dashed rgb(255 255 255 / 25%); outline-offset: 2px; touch-action: none; }
 @media (hover: hover) { .show-canvas__object:hover { outline-color: rgb(255 255 255 / 55%); } }
 .show-canvas__object.show-canvas__object--selected { outline: 2px solid #5fb8ff; cursor: move; }
+.show-canvas__object.show-canvas__cell { outline-color: transparent; outline-offset: -2px; }
+@media (hover: hover) { .show-canvas__object.show-canvas__cell:hover { outline-color: rgb(255 255 255 / 55%); } }
+.show-canvas__object.show-canvas__cell.show-canvas__object--selected { outline-color: #5fb8ff; }
+/* The line at the right of a column: dragging it changes the widths. */
+.show-canvas__divider { position: absolute; width: 16px; margin-left: -8px; cursor: col-resize; touch-action: none; }
+.show-canvas__divider::after { content: ""; position: absolute; left: 5px; top: calc(50% - 14px); width: 6px; height: 28px; border-radius: 3px; background: #5fb8ff; border: 1px solid #fff; }
+@media (pointer: coarse) { .show-canvas__divider { width: 28px; margin-left: -14px; } .show-canvas__divider::after { left: 11px; } }
+/* An empty table shows its lines here; a screen without words in it stays empty. */
+.show-edit__frame .native-canvas-table { visibility: visible !important; }
 .show-canvas__handle { position: absolute; width: 18px; height: 18px; background: #5fb8ff; border: 2px solid #fff; touch-action: none; }
 .show-canvas__handle--resize { right: -10px; bottom: -10px; border-radius: 4px; cursor: nwse-resize; }
 .show-canvas__handle--rotate { left: calc(50% - 9px); top: -30px; border-radius: 50%; cursor: grab; }
@@ -704,6 +713,7 @@ rect.show-draw { transform-box: fill-box; transform-origin: left center; animati
    phones and tablets), small sketches of each slide. The page scrolls as a whole. */
 .show-add { position: fixed; inset: 0; z-index: 20; overflow-y: auto; overscroll-behavior: contain; background: var(--bg); }
 .show-add__body { display: grid; grid-template-areas: "kinds" "pane" "blank"; gap: 1rem; width: min(1100px, 100%); margin: 0 auto; padding: 1rem 1rem max(2rem, env(safe-area-inset-bottom)); }
+.show-add__side { display: contents; }
 .show-add__kinds { grid-area: kinds; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
 @media (min-width: 600px) { .show-add__kinds { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 .show-add__kind { display: grid; justify-items: center; gap: .15rem; min-height: 3.4rem; padding: .35rem .2rem; border: 1px solid var(--line); border-radius: 12px; background: none; color: var(--text); font: inherit; font-size: .9rem; cursor: pointer; }
@@ -712,6 +722,9 @@ rect.show-draw { transform-box: fill-box; transform-origin: left center; animati
 .show-add__kind-text { display: grid; text-align: center; }
 .show-add__kind-text small { display: none; }
 .show-add__blank { grid-area: blank; justify-self: start; min-height: 2.6rem; padding: 0 .2rem; border: 0; background: none; color: var(--muted); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* Below the kinds: a blank slide, a section divider. */
+.show-add__extras { grid-area: blank; display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; align-items: start; }
+.show-add__extras .show-add__blank[aria-pressed="true"] { color: var(--text); text-decoration-thickness: 2px; }
 .show-add__pane { grid-area: pane; min-width: 0; }
 .show-add__pane .show-edit__songs { max-height: none; }
 .show-add__cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem .8rem; }
@@ -741,6 +754,8 @@ rect.show-draw { transform-box: fill-box; transform-origin: left center; animati
 /* A passage in the sermon starts with its reference, in the heading's color. */
 .show-add__slide .show-add__ref { font-size: 1em; }
 .show-add__sketch--other { background: #000; }
+.show-add__table { display: grid; grid-template-columns: 1fr 1fr; margin: auto 0; border: solid #8c8c8c; border-width: .06em 0 0 .06em; font-size: .85em; }
+.show-add__table > * { padding: .3em .45em; border: solid #8c8c8c; border-width: 0 .06em .06em 0; }
 .show-add__picture p { margin: 0; }
 .show-add__picture .button { justify-self: start; }
 .show-add__picture .show-add__sketch { max-width: 20rem; }
@@ -768,8 +783,12 @@ rect.show-draw { transform-box: fill-box; transform-origin: left center; animati
 @media (min-width: 900px) {
   /* The kinds take a wide column of their own, each with a line saying what it holds. */
   .show-add__body { --card: clamp(14rem, min(calc((100dvh - 19rem) / 2 * 16 / 9), calc((100vw - 25rem) / 2)), 40rem);
-    width: min(100%, calc(2 * var(--card) + 25rem)); grid-template-columns: 19rem minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "kinds pane" "blank pane"; column-gap: 2.5rem; row-gap: 1rem; }
-  .show-add__kinds { grid-template-columns: none; align-content: start; gap: .6rem; position: sticky; top: 5.5rem; }
+    width: min(100%, calc(2 * var(--card) + 25rem)); grid-template-columns: 19rem minmax(0, 1fr); grid-template-areas: "side pane"; column-gap: 2.5rem; }
+  /* The kinds and the two links under them stay in view as one column; a low window scrolls inside it.
+     (The padding leaves room for the focus outline, which that would cut off.) */
+  .show-add__side { grid-area: side; align-self: start; display: grid; gap: 1rem; position: sticky; top: calc(5.5rem - 4px); max-height: calc(100dvh - 6rem); overflow-y: auto; scrollbar-width: thin; margin: -4px; padding: 4px; }
+  .show-add__kinds, .show-add__extras { grid-area: auto; }
+  .show-add__kinds { grid-template-columns: none; align-content: start; gap: .6rem; }
   .show-add__kind { display: flex; justify-content: flex-start; align-items: center; gap: 1rem; min-height: 5rem; padding: .7rem 1.1rem; border: 1px solid var(--line); border-radius: 14px; font-size: 1.3rem; }
   .show-add__kind[aria-selected="true"] { border-color: var(--accent); }
   .show-add__kind:not([aria-selected="true"]):hover { background: var(--line); }
@@ -778,10 +797,12 @@ rect.show-draw { transform-box: fill-box; transform-origin: left center; animati
   .show-add__kind-text small { display: block; font-size: .95rem; opacity: .8; margin-top: .15rem; }
   .show-add__blank { align-self: start; padding-left: 1.1rem; font-size: 1.15rem; }
 }
+@media (min-width: 900px) and (max-height: 800px) {
+  .show-add__kinds { gap: .4rem; }
+  .show-add__kind { min-height: 0; padding-block: .5rem; font-size: 1.15rem; }
+  .show-add__side { gap: .6rem; }
+}
 .show-add__bar .show__title small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Below the kinds: a blank slide, a section divider. */
-.show-add__extras { grid-area: blank; display: flex; flex-wrap: wrap; gap: .2rem 1.2rem; align-items: start; }
-.show-add__extras .show-add__blank[aria-pressed="true"] { color: var(--text); text-decoration-thickness: 2px; }
 .show-add__hint { margin: -.3rem 0 0; font-size: .9rem; }
 .show-add__more { display: grid; gap: .6rem; max-width: 36rem; margin-top: 2rem; padding-top: 1.25rem; border-top: 1px solid var(--line); }
 .show-add__more p { margin: 0; }

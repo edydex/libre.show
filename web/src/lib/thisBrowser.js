@@ -31,7 +31,8 @@ export async function chooseThisBrowser() {
   try { localStorage.setItem(KEY, '1') } catch { throw new Error('This browser can’t keep services. Try another browser, or sign in.') }
   try { await readyThisBrowser() } catch (error) { leaveThisBrowser(); throw error }
   // Kept for good where the browser allows (it may still clear a site's data when space runs out).
-  try { await navigator.storage?.persist?.() } catch { /* asked; the browser decides */ }
+  // Firefox asks the person first; the page goes on without waiting for the answer.
+  try { navigator.storage?.persist?.()?.catch(() => {}) } catch { /* the browser decides */ }
 }
 
 /** Signing in: services made here stay in this browser for when it is chosen again. */

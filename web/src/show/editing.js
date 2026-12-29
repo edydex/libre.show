@@ -2,6 +2,7 @@
 // vendor/show-core), so a service built here is the same as one built in the workspace.
 import { churchApi, currentChurch, currentSession } from '../lib/church.js'
 import { records, songRecord } from './library.js'
+import { newTable, tablesIn } from './table.js'
 
 export const uuid = () => globalThis.crypto.randomUUID()
 const copy = value => JSON.parse(JSON.stringify(value))
@@ -135,6 +136,10 @@ function sermonFields(core, project, row, screen, expanded, source) {
  */
 export function guidedProject(project, row, screen, fields) {
   const item = project.items[row?.itemId]
+  // A language without words borrows another's slide on its screen. Its empty table is drawn as its
+  // own here, to type in: a space of no width counts as words.
+  const objects = canvasObjects(project, item?.id, screen), empty = objects.length && objects.every(object => object.type === 'text' && !object.text.trim()) && tablesIn(objects)[0]?.cells[0].object
+  if (empty) return { ...project, items: { ...project.items, [item.id]: { ...item, objectsByChannel: { ...item.objectsByChannel, [screen]: objects.map(object => object === empty ? { ...object, text: '\u200b' } : object) } } } }
   if (item?.kind !== 'sermon' || !SERMON_SLIDES.includes(item.sermonTemplate) || !fields.some(field => field.placeholder && !field.hidden)) return project
   const shown = copy(item)
   const put = (texts, styles, field) => {
@@ -399,8 +404,23 @@ export function withCanvas(core, project, itemId, screen, objects, asset = null)
   return core.editCanvasObjects(next, itemId, screen, objects)
 }
 
-/** A new slide after the selected one: a sermon title, main point, quote, or a blank. */
+/** Changes a free-form slide on every screen at once: a table has the same rows and columns in each language. */
+export function withEveryCanvas(core, project, itemId, edit) {
+  return project.channelIds.reduce((next, id) => {
+    // From the slide as it was: writing one language also writes the stage screen that follows it.
+    const objects = canvasObjects(project, itemId, id), changed = edit(objects, id)
+    return changed === objects ? next : core.editCanvasObjects(next, itemId, id, changed)
+  }, project)
+}
+
+/** A new slide after the selected one: a sermon title, main point, quote, a table, or a blank. */
 export function addSlide(core, project, kind, selectedId) {
+  if (kind === 'table') {
+    // A free-form slide that starts with an empty table, the same on every screen.
+    const made = addSlide(core, project, 'other', selectedId), cells = newTable(), next = copy(withEveryCanvas(core, made.project, made.id, () => cells))
+    next.items[made.id].title = 'Table'
+    return { ...made, project: core.normalizeServiceProject(next) }
+  }
   if (kind === 'blank') {
     const id = `blank-${uuid()}`
     return { id, project: core.addProjectItem(project, { id, kind: 'blank', title: 'Blank', channelIds: [...project.channelIds], presetId: 'blank-black', operatorNotes: '' },

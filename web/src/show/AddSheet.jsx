@@ -14,12 +14,14 @@ import Symbol from '../components/Symbol.jsx'
 
 // What can be added, by kind, as in the church workspace.
 const CATEGORIES = [['sermon', 'Sermon', 'Title, points, quotes, verses'], ['song', 'Song', 'From the song library'], ['passage', 'Bible', 'A reading in each language'],
-  ['templates', 'Templates', 'Your church’s ready-made slides'], ['media', 'Media', 'Your pictures and videos'], ['other', 'Free-form', 'Text, pictures and shapes anywhere']]
+  ['templates', 'Templates', 'Your church’s ready-made slides'], ['media', 'Media', 'Your pictures and videos'], ['other', 'Free-form', 'Text, pictures, shapes or a table']]
 const SERMON_SLIDES = [['title', 'Sermon title', 'The sermon’s name; a picture can go behind it'], ['point', 'Main point', 'The next point of the outline'],
   ['quote', 'Quote or text', 'Words on their own, with a source if you like'], ['verses', 'Bible passage', 'Verses as part of the sermon, in each language']]
 // A template holds sermon, picture, free-form and blank slides: songs and readings come from their libraries.
 const IN_TEMPLATES = ['sermon', 'media', 'other']
-const ADDED_NOTE = { other: 'Add text, pictures and shapes, and place them anywhere.', blank: '', title: '' }
+const FREE_SLIDES = [['other', 'Free-form slide', 'Text, pictures and shapes (a brace, a circle) placed anywhere, each language on its own'],
+  ['table', 'Table', 'Two columns to start; add rows and columns as you need them']]
+const ADDED_NOTE = { other: 'Add text, pictures and shapes, and place them anywhere.', table: 'Click a cell to type; Tab goes to the next one. Each language has its own words.', blank: '', title: '' }
 
 /**
  * Adding after the chosen slide (or into the chosen section): a sermon slide or a prepared sermon,
@@ -47,13 +49,15 @@ export default function AddSheet({ core, show, project, syncId, screen, kind, se
       <div className="show__title"><strong>Add a slide</strong>{where && <small>{where}</small>}</div>
     </header>
     <div className="show-add__body">
-      <div className="show-add__kinds" role="tablist" aria-label="Kind of slide">
-        {CATEGORIES.filter(([key]) => !building || IN_TEMPLATES.includes(key)).map(([key, label, hint]) => <button key={key} type="button" role="tab" aria-selected={kind === key} className="show-add__kind" onClick={() => { setKind(key); setVerses(false) }}>
-          <KindMark kind={key} /><span className="show-add__kind-text"><span>{label}</span><small>{hint}</small></span></button>)}
-      </div>
-      <div className="show-add__extras">
-        <button type="button" className="show-add__blank" disabled={busy} onClick={() => add('blank')}>Blank slide</button>
-        {!building && <button type="button" className="show-add__blank" aria-pressed={kind === 'section'} onClick={() => setKind('section')}>Section divider</button>}
+      <div className="show-add__side">
+        <div className="show-add__kinds" role="tablist" aria-label="Kind of slide">
+          {CATEGORIES.filter(([key]) => !building || IN_TEMPLATES.includes(key)).map(([key, label, hint]) => <button key={key} type="button" role="tab" aria-selected={kind === key} className="show-add__kind" onClick={() => { setKind(key); setVerses(false) }}>
+            <KindMark kind={key} /><span className="show-add__kind-text"><span>{label}</span><small>{hint}</small></span></button>)}
+        </div>
+        <div className="show-add__extras">
+          <button type="button" className="show-add__blank" disabled={busy} onClick={() => add('blank')}>Blank slide</button>
+          {!building && <button type="button" className="show-add__blank" aria-pressed={kind === 'section'} onClick={() => setKind('section')}>Section divider</button>}
+        </div>
       </div>
       <div className="show-add__pane" role="tabpanel">
         {kind === 'sermon' && !verses && <>
@@ -79,11 +83,10 @@ export default function AddSheet({ core, show, project, syncId, screen, kind, se
           const made = await addSong(core, project, await createSong(form), selectedId)
           onAdded(made, 'The song is saved in the song library and added here.')
         })} />}
-        {kind === 'other' && <div className="show-add__picture">
-          <SlideSketch kind="other" />
-          <p>Text, pictures and shapes (a brace, a circle) placed anywhere on the slide, each language on its own.</p>
-          <button type="button" className="button button--primary" disabled={busy} onClick={() => add('other')}>Add a free-form slide</button>
-        </div>}
+        {kind === 'other' && <ul className="show-add__cards">
+          {FREE_SLIDES.map(([key, label, hint]) => <li key={key}><button type="button" className="show-add__card" disabled={busy} aria-label={label} onClick={() => add(key)}>
+            <SlideSketch kind={key} /><strong>{label}</strong><span className="muted">{hint}</span></button></li>)}
+        </ul>}
         {kind === 'passage' && <PassagePicker core={core} busy={busy} onAdd={choice => run(async () => onAdded(await addPassage(core, project, { ...choice, selectedId }), ''))} />}
         {kind === 'templates' && <TemplatesPane core={core} show={show} screen={screen} busy={busy} manage={manage} onBuild={onBuild} onError={onError}
           onInsert={(template, verse) => run(async () => {
@@ -129,6 +132,7 @@ function SlideSketch({ kind }) {
     {kind === 'verses' && <><b>I. Walk in the light</b><span><b className="show-add__ref">1 John 1:5</b> God is light, and in Him there is no darkness at all.</span></>}
     {kind === 'other' && <><span className="show-add__free">Your text</span>
       <svg viewBox="0 0 160 90" preserveAspectRatio="none"><path d="M112 24c10 0 10 4 10 14v4c0 4 6 6 12 6-6 0-12 2-12 6v4c0 10 0 14-10 14" /><circle cx="140" cy="62" r="12" /></svg></>}
+    {kind === 'table' && <div className="show-add__table"><b>Darkness</b><b>Light</b><span>Hides from God</span><span>Comes to God</span><span>Hates a brother</span><span>Loves a brother</span></div>}
     {kind === 'picture' && <svg viewBox="0 0 160 90"><path d="M0 70 45 38l30 22 25-16 60 34v12H0Z" /><circle cx="118" cy="24" r="9" /></svg>}
   </div></div>
 }
