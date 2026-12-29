@@ -47,13 +47,15 @@ export default function AddSheet({ core, show, project, syncId, screen, kind, se
       <div className="show__title"><strong>Add a slide</strong>{where && <small>{where}</small>}</div>
     </header>
     <div className="show-add__body">
-      <div className="show-add__kinds" role="tablist" aria-label="Kind of slide">
-        {CATEGORIES.filter(([key]) => !building || IN_TEMPLATES.includes(key)).map(([key, label, hint]) => <button key={key} type="button" role="tab" aria-selected={kind === key} className="show-add__kind" onClick={() => { setKind(key); setVerses(false) }}>
-          <KindMark kind={key} /><span className="show-add__kind-text"><span>{label}</span><small>{hint}</small></span></button>)}
-      </div>
-      <div className="show-add__extras">
-        <button type="button" className="show-add__blank" disabled={busy} onClick={() => add('blank')}>Blank slide</button>
-        {!building && <button type="button" className="show-add__blank" aria-pressed={kind === 'section'} onClick={() => setKind('section')}>Section divider</button>}
+      <div className="show-add__side">
+        <div className="show-add__kinds" role="tablist" aria-label="Kind of slide">
+          {CATEGORIES.filter(([key]) => !building || IN_TEMPLATES.includes(key)).map(([key, label, hint]) => <button key={key} type="button" role="tab" aria-selected={kind === key} className="show-add__kind" onClick={() => { setKind(key); setVerses(false) }}>
+            <KindMark kind={key} /><span className="show-add__kind-text"><span>{label}</span><small>{hint}</small></span></button>)}
+        </div>
+        <div className="show-add__extras">
+          <button type="button" className="show-add__blank" disabled={busy} onClick={() => add('blank')}>Blank slide</button>
+          {!building && <button type="button" className="show-add__blank" aria-pressed={kind === 'section'} onClick={() => setKind('section')}>Section divider</button>}
+        </div>
       </div>
       <div className="show-add__pane" role="tabpanel">
         {kind === 'sermon' && !verses && <>
