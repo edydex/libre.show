@@ -177,10 +177,13 @@ test('native project results derive a run sheet in main', () => {
 });
 
 test('planned-project publication re-derives readiness in main before rendering', () => {
-  const source = handlerSource('prepare:projects:publish');
-  const readinessIndex = source.indexOf('analyzeServiceProjectReadiness(');
-  const publishIndex = source.indexOf('showPackagePublisher.publish(');
+  const handler = handlerSource('prepare:projects:publish');
+  const readinessIndex = handler.indexOf('requirePublishableService(selected)');
+  const publishIndex = handler.indexOf('showPackagePublisher.publish(');
   assert.ok(readinessIndex >= 0 && publishIndex > readinessIndex);
+  const start = mainSource.indexOf('function requirePublishableService(');
+  const source = mainSource.slice(start, mainSource.indexOf("ipcMain.handle('prepare:projects:publish'", start));
+  assert.match(source, /analyzeServiceProjectReadiness\(/);
   assert.match(source, /selected\.project\.planning\?\.status !== undefined/);
   assert.match(source, /selected\.project\.planning\.status !== 'ready'/);
   assert.match(source, /'SERVICE_PLAN_NOT_READY'/);

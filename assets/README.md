@@ -1,21 +1,10 @@
-# Assets Directory
+# Assets
 
-Place application icons here:
+The app's icons (`icon.ico` for Windows, `icon-512.png` for macOS, `icon.png` for Linux and the
+window, and the other `icon-*.png` sizes) are drawn from libre.show's mark in
+`web/show/public/libre-show.svg`. Change that file, or the small sizes in `scripts/generate-icon.js`,
+then run:
 
-- `icon.png` - PNG icon (256x256 or larger) for Linux/generic use
-- `icon.ico` - Windows icon file (multi-resolution)
-- `icon.icns` - macOS icon file
-
-## Creating Icons
-
-You can use online tools like:
-- https://icoconvert.com/ - Convert PNG to ICO
-- https://cloudconvert.com/ - Convert between formats
-
-Recommended icon sizes for ICO:
-- 16x16
-- 32x32
-- 48x48
-- 64x64
-- 128x128
-- 256x256
+```bash
+npm run generate-icon
+```

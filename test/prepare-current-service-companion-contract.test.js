@@ -1740,12 +1740,15 @@ test('main rejects native export, publication, and generated readings for compan
     "ipcMain.handle('prepare:projects:publish'",
     "ipcMain.handle('dialog:openPptx'"
   );
-  assert.match(publishSource, /isPowerPointCompanionProject\(selected\.project\)/);
-  assert.match(publishSource, /CURRENT_SERVICE_COMPANION_NOT_PUBLISHABLE/);
-  assert.ok(
-    publishSource.indexOf('CURRENT_SERVICE_COMPANION_NOT_PUBLISHABLE')
-      < publishSource.indexOf('showPackagePublisher.publish')
+  const publishableSource = sourceBetween(
+    mainSource,
+    'function requirePublishableService(selected)',
+    "ipcMain.handle('prepare:projects:publish'"
   );
+  assert.match(publishableSource, /isPowerPointCompanionProject\(selected\.project\)/);
+  assert.match(publishableSource, /CURRENT_SERVICE_COMPANION_NOT_PUBLISHABLE/);
+  const checked = publishSource.indexOf('requirePublishableService(selected)');
+  assert.ok(checked > 0 && checked < publishSource.indexOf('showPackagePublisher.publish'));
 
   const proposeSource = sourceBetween(
     mainSource,

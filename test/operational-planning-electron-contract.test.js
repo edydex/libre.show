@@ -227,7 +227,10 @@ test('production continuation authority has no Community write or PowerPoint pro
     handlerStart
   );
   assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
-  const publishHandlerSource = mainSource.slice(handlerStart, handlerEnd);
+  // Its checks on the service stand just before it, shared with switching services.
+  const checksStart = mainSource.indexOf('function requirePublishableService(selected)');
+  assert.ok(checksStart >= 0 && checksStart < handlerStart);
+  const publishHandlerSource = mainSource.slice(checksStart, handlerEnd);
   assert.match(publishHandlerSource, /isPowerPointCompanionProject/u);
   assert.match(publishHandlerSource, /showPackagePublisher\.publish\(\{/u);
   assert.match(publishHandlerSource, /activateCurrentPreparedService/u);

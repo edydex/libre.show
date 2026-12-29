@@ -635,6 +635,54 @@ function normalizeBodyOutline(rows, body) {
     return minimum;
   }
 
+  // A table on a free-form slide is ordinary text boxes, one for each cell, so any version can open
+  // it. Their IDs say which table, which lines it has, and the cell's row and column; their places
+  // say the order. The room between the boxes holds the lines, which are drawn here.
+  const TABLE_CELL = /^table-([a-z0-9]+)-(all|inside|none)-([a-z0-9]+)-([a-z0-9]+)$/;
+  const TABLE_ROOM = Object.freeze({ x: 24 / 1920, y: 12 / 1080 });
+
+  function canvasTables(objects) {
+    const found = new Map();
+    for (const object of objects) {
+      const match = object.type === 'text' && TABLE_CELL.exec(object.id);
+      if (!match) continue;
+      const [, id, lines, row, column] = match;
+      if (!found.has(id)) found.set(id, { id, lines, cells: [] });
+      found.get(id).cells.push({ row, column, object });
+    }
+    const along = (cells, key, start, size, room) => {
+      const groups = new Map();
+      for (const cell of cells) {
+        const from = cell.object.frame[start], to = from + cell.object.frame[size];
+        const group = groups.get(cell[key]) || { key: cell[key], from, to, sum: 0, count: 0 };
+        group.from = Math.min(group.from, from); group.to = Math.max(group.to, to);
+        group.sum += (from + to) / 2; group.count += 1;
+        groups.set(cell[key], group);
+      }
+      const order = [...groups.values()].sort((a, b) => a.sum / a.count - b.sum / b.count);
+      return {
+        keys: order.map(group => group.key),
+        edges: [order[0].from - room, ...order.slice(1).map((group, index) => (order[index].to + group.from) / 2), order.at(-1).to + room]
+      };
+    };
+    return [...found.values()].map(table => {
+      const rows = along(table.cells, 'row', 'y', 'height', TABLE_ROOM.y);
+      const columns = along(table.cells, 'column', 'x', 'width', TABLE_ROOM.x);
+      return { ...table, rows: rows.keys, columns: columns.keys, y: rows.edges, x: columns.edges };
+    });
+  }
+
+  /** The table's lines as an SVG path, in percent of the slide. */
+  function tableLines({ lines, x, y }) {
+    if (lines === 'none') return '';
+    const inner = list => lines === 'all' ? list : list.slice(1, -1);
+    const at = value => Math.round(Math.min(1, Math.max(0, value)) * 1e5) / 1e3;
+    return [
+      ...inner(y).map(value => `M ${at(x[0])} ${at(value)} H ${at(x.at(-1))}`),
+      ...inner(x).map(value => `M ${at(value)} ${at(y[0])} V ${at(y.at(-1))}`)
+    ].join(' ');
+  }
+
   let textMeasureContext;
   function textBottomOverhang(element, size, lineHeight) {
     // The planner budgets line boxes. With tight leading, Chromium's scroll
@@ -753,6 +801,17 @@ function normalizeBodyOutline(rows, body) {
 
     if (scene.layout === 'canvas') {
       surface.style.overflow = 'hidden';
+      for (const table of canvasTables(scene.objects)) {
+        const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+        svg.setAttribute('class', 'native-canvas-table'); svg.setAttribute('data-table', table.id);
+        svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none');
+        // A screen whose language has no words in the table yet stays empty, without a bare grid.
+        Object.assign(svg.style, { position: 'absolute', left: '0', top: '0', width: '100%', height: '100%', visibility: table.cells.some(cell => cell.object.text.trim()) ? 'visible' : 'hidden' });
+        path.setAttribute('d', tableLines(table)); path.setAttribute('fill', 'none'); path.setAttribute('stroke', '#8c8c8c');
+        path.setAttribute('stroke-linecap', 'square'); path.setAttribute('vector-effect', 'non-scaling-stroke');
+        svg.appendChild(path); surface.appendChild(svg);
+        children.push({ relayout(scale) { path.setAttribute('stroke-width', String(3 * scene.canvas.width / 1920 * scale)); } });
+      }
       for (const object of scene.objects) {
         const node = document.createElement('div'), f = object.frame;
         node.className = 'native-canvas-object';
@@ -819,8 +878,18 @@ function normalizeBodyOutline(rows, body) {
         for (const [index, [start,end]] of [[0,scene.songLanguageBreak],[scene.songLanguageBreak+1,scene.body.length]].entries()) {
           const section = document.createElement('div');
           section.className = index ? 'native-song-secondary' : 'native-song-primary';
-          if (index) Object.assign(section.style,{marginTop:'.22em',lineHeight:`${(1 + style.lineSpacingPercent / 100) * .85}em`});
-          const sectionSpans = scene.bodySpans.filter(span => span.end > start && span.start < end).map(span => ({...span,start:Math.max(span.start,start)-start,end:Math.min(span.end,end)-start}));
+          let sectionSpans = scene.bodySpans.filter(span => span.end > start && span.start < end).map(span => ({...span,start:Math.max(span.start,start)-start,end:Math.min(span.end,end)-start}));
+          if (index) {
+            // The second language is smaller. Size its section, not only its words: a line is at least
+            // as tall as its section's own font, so smaller words in full-size lines took about 4px a
+            // line more than the slide was planned for, and a full slide no longer fitted.
+            const scale = sectionSpans[0]?.fontScale || 1;
+            const uniform = sectionSpans.every(span => (span.fontScale || 1) === scale)
+              && sectionSpans.reduce((length, span) => length + span.end - span.start, 0) === end - start;
+            const own = uniform ? scale : 1;
+            if (own !== 1) sectionSpans = sectionSpans.map(({fontScale: _scale, ...span}) => span);
+            Object.assign(section.style,{fontSize:`${own}em`,marginTop:`${.22 / own}em`,lineHeight:`${(1 + style.lineSpacingPercent / 100) * .85 / own}em`});
+          }
           appendStyledText(section, scene.body.slice(start,end), sectionSpans, false);
           body.appendChild(section);
         }
@@ -1173,7 +1242,9 @@ function normalizeBodyOutline(rows, body) {
 
   global.SyncShowNativeCueRenderer = Object.freeze({
     buildScene,
+    canvasTables,
     setCaptionReservation,
+    tableLines,
     validateScene
   });
 })(window);

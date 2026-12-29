@@ -136,7 +136,7 @@ test('phone Jump lazily loads a session-scoped paginated cue catalog', () => {
   assert.match(remoteSource, /offset = page\.nextOffset/);
   assert.match(remoteSource, /client\.cueCatalogGeneration \+= 1/);
   assert.match(remoteSource, /cueCatalogLoadIsCurrent\(outputSessionId, generation\)/);
-  assert.match(remoteSource, /resetCueCatalog\(state\.outputSessionId, state\.totalCues\)/);
+  assert.match(remoteSource, /resetCueCatalog\(state\.outputSessionId, state\.totalCues, state\.catalogId\)/);
   assert.ok(
     captures(remoteSource, /\b(resetCueCatalog\(\);)/g).length >= 2,
     'pairing and ended views must discard any cached cue catalog'
@@ -214,6 +214,22 @@ test('phone Jump follows every catalog page and ignores a stale session response
   assert.equal(staleHarness.client.cueCatalogSessionId, 'show-new');
   assert.equal(staleHarness.client.cueCatalogStatus, 'idle');
   assert.equal(staleHarness.client.cueCatalog.length, 0);
+});
+
+test('a paired phone reads the slide list again when another service with as many slides is on the TVs', async () => {
+  let service = 'Morning';
+  const harness = createRemoteClientHarness(async () => ({ ok: true, status: 200, async json() {
+    return { ok: true, outputSessionId: 'show-a', totalCues: 1, offset: 0, nextOffset: null, cues: [{ ...remoteCue(0), label: service }] };
+  } }));
+  harness.client.paired = true;
+  harness.client.state = harness.validateState({ ...compactRemoteState('show-a', 1), catalogId: 'slides-1' });
+  assert.equal(await harness.loadCueCatalog(), true);
+  assert.equal(harness.client.cueCatalog[0].label, 'Morning');
+
+  service = 'Evening';
+  harness.client.state = harness.validateState({ ...compactRemoteState('show-a', 1), catalogId: 'slides-2' });
+  assert.equal(await harness.loadCueCatalog(), true);
+  assert.equal(harness.client.cueCatalog[0].label, 'Evening');
 });
 
 test('phone state uses named SSE with polling fallback and never queues or retries commands', () => {

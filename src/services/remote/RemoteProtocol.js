@@ -348,6 +348,7 @@ function sanitizeRemoteState(value) {
     protocolVersion: PROTOCOL_VERSION,
     revision: value.revision,
     outputSessionId,
+    catalogId: cleanStateText(value.catalogId, 80),
     phase: value.phase,
     profileName: cleanStateText(value.profileName, 120),
     currentCue: sanitizeCue(value.currentCue),

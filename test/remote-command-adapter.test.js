@@ -685,3 +685,19 @@ test('failed recovery allows a local retry only, and Stop retains local Restore 
   assert.equal(adapter.getState().operator.controls.canRestore,true);
   assert.equal(adapter.getState().controls.canRestore,false);
 });
+
+test('the show state names its service and says when it is still starting', () => {
+  const { adapter, runtime } = createHarness();
+  assert.equal(adapter.getState().service, null, 'PowerPoint presentations have no service');
+  runtime.service = { projectId: 'evening', revisionId: 'r1', title: 'Evening', path: '/private/not-leaked' };
+  runtime.catalogId = 'slides-7';
+  runtime.phase = 'starting';
+  runtime.starting = true;
+  const starting = adapter.getState();
+  assert.deepEqual(starting.service, { projectId: 'evening', revisionId: 'r1', title: 'Evening' });
+  assert.equal(starting.starting, true);
+  assert.equal(starting.catalogId, 'slides-7');
+  adapter.endSession('session-ended');
+  const ended = adapter.getState();
+  assert.deepEqual([ended.service, ended.starting, ended.catalogId], [null, false, '']);
+});

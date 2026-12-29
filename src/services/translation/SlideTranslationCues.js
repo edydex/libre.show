@@ -53,6 +53,13 @@ class SlideTranslationCues {
       if (generation !== this.sequence) return;
       const binding = await this.resolve(presentation);
       if (generation !== this.sequence) return;
+      // Another service is on the TVs: its translation starts only after the old service's has stopped.
+      if (this.last && this.last.serviceId !== binding.serviceId) {
+        this.stopCommand = { ...this.last, phase: 'idle' };
+        this.last = null;
+        await this.flushStop();
+        if (generation !== this.sequence) return;
+      }
       const command = { ...binding, ...intent };
       if (JSON.stringify(command) === JSON.stringify(this.last) && this.status.phase !== 'error') return;
       this.last = command;

@@ -95,3 +95,17 @@ test('translation started in the console takes manual ownership in Show', async 
   assert.equal(sent[0].phase, 'idle');
   assert.equal(sent[0].manual, true);
 });
+
+test('switching services stops the old service\'s translation before the new one starts', async () => {
+  const sent = [];
+  let released;
+  const controller = new SlideTranslationCues({ changed() {},
+    resolve: async presentation => ({ serviceId: presentation.id, serviceRevision: 'a'.repeat(64) }),
+    send: async command => { sent.push([command.serviceId, command.phase]); if (command.phase === 'idle') await new Promise(done => { released = done; }); } });
+  await controller.navigate({ id: 'morning', translationCues: cues }, 1);
+  const next = controller.navigate({ id: 'evening', translationCues: [{ id: 'x', translationAction: 'start' }] }, 0);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(sent, [['morning', 'live'], ['morning', 'idle']], 'nothing starts until the old one has stopped');
+  released(); await next;
+  assert.deepEqual(sent.at(-1), ['evening', 'live']);
+});
