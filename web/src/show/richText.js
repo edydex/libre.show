@@ -110,7 +110,7 @@ export function editInPlace(node, { core, text, spans = [], multiline = true, ca
 
   const base = getComputedStyle(node)
   // Enter on a one-line place, or Ctrl/⌘+Enter, finishes typing.
-  const submit = (advance = false) => { if (commitOnBlur) node.blur(); else finish(true); if (advance) onAdvance?.() }
+  const submit = (advance = false) => { if (commitOnBlur) node.blur(); finish(true); if (advance) onAdvance?.() }
   const offer = () => {
     if (!canFormat || done) return
     const found = selectionIn(node)

@@ -12,7 +12,7 @@ import { mergeServices, sameService } from './merge.js'
 import { initials, openEditing, personColor } from './together.js'
 import { ALIGN_ROLES, canvasObjects, deckFor, documentSourceFor, dropDestination, duplicateSlides, guidedProject, hasTextLayout, headingChoice, listParts, moveSlidesTo,
   moveToPlace, regroupSermons, withoutEmptiedGroups, newCanvasObject, passageEdited, passageTranslation, prepareAdded, prepareLoaded, readingLook, rememberSongLayout, restorePassage, rowsFor, sectionPlace, setTranslationCue,
-  slideFields, slidePlaces, songLanguages, songLayout, TEXT_SIZES, textLayout, titlePicture, translationCue, uploadPicture, uploadVideo, uuid, withAlignment, withBlankScreens, withCanvas, withCanvasEverywhere,
+  slideFields, slidePlaces, songLanguages, songLayout, TEXT_SIZES, textLayout, titlePicture, translationCue, uploadPicture, uploadVideo, uuid, withAlignment, withBlankScreens, withCanvas, withEveryCanvas, withCanvasEverywhere,
   withHeadingChoice, withPictureSlide, withReadingLook, withSectionName, withSlideLanguage, withSongAudience, withTextSize, withTitleLook, withTitlePicture, withTitleTranslation, withTranslation, templateItems, withVideo,
   withoutSection, slideSettings, withSlideSettings, listTemplates, saveTemplate, templateDraft, templateProject, addMediaSlide, mediaFor, withMediaPair, picturesAlike, screensFollowing, withPictureOn } from './editing.js'
 import AddSheet from './AddSheet.jsx'
@@ -966,7 +966,8 @@ export default function ShowEditPage({ building = false }) {
             style={{ left: their.left, top: their.top, width: their.width, height: their.height, '--person': their.color }}><span>{their.name}</span></div>)}
           {canvas && <CanvasEditor core={core} project={project} itemId={row.itemId} screen={screen} surface={slideView?.surface} busy={uploading} tools={canvasTools} onFormat={setFormatBar}
             onPicture={() => choosePicture('canvas')}
-            onChange={(objects, options = {}) => { if (options.redraw) setRedraw(value => value + 1); else if (!change(current => withCanvas(core, current, row.itemId, screen, objects))) setRedraw(value => value + 1) }} />}
+            onEvery={edit => { const done = change(current => withEveryCanvas(core, current, row.itemId, edit)); if (!done) setRedraw(value => value + 1); return Boolean(done) }}
+            onChange={(objects, options = {}) => { if (options.redraw) setRedraw(value => value + 1); else if (!change(current => withCanvas(core, current, row.itemId, screen, objects), { note: options.note })) setRedraw(value => value + 1) }} />}
         </div> : <div className="show-slide show-edit__empty"><p>{building ? 'This template has no slides yet. Add the first one: a sermon title, a verse, a picture…' : 'This service has no slides yet. Add the first one.'}</p></div>}
         <input ref={picker} type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={event => { const file = event.target.files?.[0]; if (file) uploadFiles([file], pictureFor.current) }} />
         <input ref={videoPicker} type="file" accept="video/mp4,video/webm,.mp4,.webm" hidden onChange={event => { const file = event.target.files?.[0]; if (file) uploadFiles([file], videoFor.current || 'slide') }} />
